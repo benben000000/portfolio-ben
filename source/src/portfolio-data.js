@@ -71,6 +71,6 @@ const PORTFOLIO = {
     title: 'CONTACT / HIRE ME',
     email: 'bmgarcia0121@gmail.com',
     // Paste your deployed Google Apps Script Web App URL from google-sheets-webhook.gs here:
-    webhookUrl: ''
+    webhookUrl: 'https://script.google.com/macros/s/AKfycbzEP72pb0d1QgjZzmO31go1kGiewaP2JZh69hDd_Wg2T9qC7MdDvQQLvgcAb73tyHsx/exec'
   }
 };
