@@ -1,0 +1,16 @@
+{
+  "name": "portfolio-ben",
+  "private": true,
+  "description": "Legend of the Sunken Hero: Benedict Garcia's interactive WebGPU portfolio, bundled into one HTML file",
+  "type": "module",
+  "scripts": {
+    "dev": "node dev-server.mjs",
+    "build": "node build.mjs",
+    "build:readable": "node build.mjs --readable",
+    "build:dev": "node build.mjs --dev"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "playwright": "^1.65.2"
+  }
+}

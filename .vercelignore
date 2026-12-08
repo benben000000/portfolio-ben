@@ -1,0 +1,4 @@
+# Only index.html is served; keep the rest of the repo out of the deployment
+source/
+google-sheets-webhook.gs
+README.md

@@ -1,0 +1,14 @@
+# dependencies & generated dev bundle
+node_modules/
+dev.html
+
+# local-only material (not part of the site)
+new features references/
+prompt.txt
+.github/
+
+# tooling
+.vercel/
+.DS_Store
+Thumbs.db
+*.log
