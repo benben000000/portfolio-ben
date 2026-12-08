@@ -42,6 +42,22 @@ function mkSound(ac) {
   const NOTES = [0, 2, 5, 7, 9, 12, 14, 17, 19]; // D major pentatonic, in semitones above A4
   let lt = ac.currentTime, tB = lt + 1.5, tC = lt + 5, tW = lt + 12, lx = F[CX], ly = F[CY], lz = F[CZ];
   out.gain.setTargetAtTime(VOL, lt, 1);
+  window._sfx = (kind, amt = 1) => {
+    const t0 = ac.currentTime + 0.02;
+    if (kind === 'stroke' && amt > 0.25) {
+      for (let i = 0; i < 2; i++) {
+        const f = rr(260, 520);
+        play(bub, t0 + i * 0.05, f, f * 1.45, 0.08, 0.022 * min(amt, 1), 0.01);
+      }
+    } else if (kind === 'summon') {
+      // Stage 1: arcane runic chimes -> Stage 2: abyssal beam rumble -> Stage 3/4: Kraken resonant horn call
+      [440, 554.37, 659.25, 880].forEach((f, i) => play(chime, t0 + i * 0.16, f, f * 1.02, 4.2, 0.045, 0.03));
+      for (let i = 0; i < 6; i++) { const f = rr(320, 950); play(bub, t0 + 1.6 + i * 0.11, f, f * 1.9, 0.12, 0.065, 0.01); }
+      play(whale, t0 + 1.7, 92, 62, 2.8, 0.14, 0.35);
+      play(whale, t0 + 3.4, 145, 195, 2.4, 0.12, 0.4);
+      play(whale, t0 + 5.6, 118, 68, 3.6, 0.16, 0.55);
+    }
+  };
   return () => {
     const now = ac.currentTime, t = now + 0.05, dt = now - lt;
     if (dt <= 0) return;

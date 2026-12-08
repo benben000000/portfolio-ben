@@ -8,6 +8,7 @@ const PF_ZONES = [
   { id: 'hero',   name: 'Hero Statue',   x: 8,   z: 26,  entX: 9,   entZ: 17,  icon: '◈' },
   { id: 'lab',    name: 'Sunken Lab',    x: 76,  z: 54,  entX: 62,  entZ: 45,  icon: '◈' },
   { id: 'throne', name: 'Abyssal Throne',x: -64, z: 66,  entX: -54, entZ: 56,  icon: '◈' },
+  { id: 'colosseum', name: 'Sunken Colosseum', x: 86, z: -46, entX: 67, entZ: -33.5, icon: '◈' },
 ];
 
 // Social Monument Circle (-22, -56)
@@ -41,6 +42,12 @@ MESAS.push(
 NOKELP.push([-64, 66, 12.5], [-55, 56, 8]);
 KELPZ.push([-64, 66, 22, 0.9]);
 MAGENTA.push([-64, 66, 16]);
+
+// Sunken Colosseum Northeast Basin (86, -46)
+CLEARS.push([54, -24, 90, -48, 25, 11]);
+NOKELP.push([86, -46, 20.5], [71, -36, 9.5], [65.5, -32.5, 6.5], [61, -29, 7.5]);
+KELPZ.push([86, -46, 30, 0.92]);
+MAGENTA.push([86, -46, 22], [71, -36, 12]);
 
 // --- 2. Procedural 1024x1024 Engraving & Glow Atlas (4x4 grid of 256x256 tiles)
 // RGBA: RG = bevel normal XY, B = carve depth, A = cyan glow mask
@@ -186,6 +193,80 @@ function buildEngraveAtlas() {
         c.beginPath(); c.moveTo(128 + cos(a + 0.08) * 94, 128 + sin(a + 0.08) * 94);
         c.lineTo(128 + cos(a - 0.05) * 106, 128 + sin(a - 0.05) * 106); c.stroke();
       }
+    }
+  });
+
+  // Tile 9: Vertical Pillar Elder Futhark Runes (Summoning Pedestal & Colosseum Entrance Jambs)
+  tile(9, (c, g) => {
+    const glyphs = [
+      [[0.15, 0.5, 0.85, 0.15], [0.15, 0.5, 0.85, 0.85]],
+      [[0.15, 0, 0.15, 1], [0.15, 0.15, 0.78, 0.35], [0.78, 0.35, 0.15, 0.55], [0.25, 0.55, 0.82, 1]],
+      [[0.15, 0, 0.15, 1], [0.15, 0.18, 0.82, 0.48], [0.15, 0.45, 0.82, 0.75]],
+      [[0.15, 0.5, 0.85, 0.12], [0.15, 0.5, 0.85, 0.88]]
+    ];
+    stroke(c, g ? '#fff' : '#d6d6d6', 11);
+    for (let k = 0; k < 4; k++) {
+      const oy = 18 + k * 58, ox = 92;
+      for (const s of glyphs[k]) {
+        c.beginPath(); c.moveTo(ox + s[0] * 72, oy + s[1] * 44); c.lineTo(ox + s[2] * 72, oy + s[3] * 44); c.stroke();
+      }
+    }
+    if (!g) {
+      stroke(c, '#8c8c8c', 5);
+      c.strokeRect(56, 10, 144, 236);
+    }
+  });
+
+  // Tile 10: Summoning Pedestal Top Runic Tablet
+  tile(10, (c, g) => {
+    stroke(c, g ? '#fff' : '#d6d6d6', 8);
+    c.strokeRect(24, 24, 208, 208);
+    c.beginPath(); c.arc(128, 128, 72, 0, TAU); c.stroke();
+    c.beginPath(); c.moveTo(128, 66); c.lineTo(182, 160); c.lineTo(74, 160); c.closePath(); c.stroke();
+    c.beginPath(); c.moveTo(128, 190); c.lineTo(182, 96); c.lineTo(74, 96); c.closePath(); c.stroke();
+  });
+
+  // Tile 11: Colosseum Floor Arcane Binding Rune Ring (24 outer glyphs + star vertices)
+  tile(11, (c, g) => {
+    if (!g) return;
+    stroke(c, '#fff', 4.5);
+    for (let i = 0; i < 24; i++) {
+      const a = i / 24 * TAU, x = 128 + cos(a) * 104, y = 128 + sin(a) * 104;
+      c.save(); c.translate(x, y); c.rotate(a + PI / 2);
+      c.beginPath();
+      c.moveTo(-4, -9); c.lineTo(-4, 9);
+      c.moveTo(-4, -5); c.lineTo(5, 0);
+      if (i % 2 === 0) { c.moveTo(-4, 2); c.lineTo(5, 8); }
+      c.stroke(); c.restore();
+    }
+    for (let i = 0; i < 6; i++) {
+      const a = i / 6 * TAU + PI / 2;
+      c.beginPath(); c.arc(128 + cos(a) * 84, 128 + sin(a) * 84, 11, 0, TAU); c.stroke();
+    }
+  });
+
+  // Tile 12: Kraken Dorsal Elder Futhark Rune Spine + Branching Veins
+  tile(12, (c, g) => {
+    if (!g) return;
+    const rn = [
+      [[0.5, 0, 0.5, 1], [0.1, 0.22, 0.5, 0.48], [0.9, 0.22, 0.5, 0.48]],
+      [[0.2, 0, 0.2, 1], [0.2, 0.2, 0.82, 0.68], [0.82, 0, 0.82, 1]],
+      [[0.5, 0, 0.85, 0.35], [0.85, 0.35, 0.15, 0.95], [0.5, 0, 0.15, 0.35], [0.15, 0.35, 0.85, 0.95]],
+      [[0.18, 0, 0.18, 1], [0.82, 0, 0.82, 1], [0.18, 0.08, 0.82, 0.92], [0.82, 0.08, 0.18, 0.92]],
+      [[0.22, 0, 0.22, 1], [0.22, 0.08, 0.8, 0.36], [0.8, 0.36, 0.22, 0.58], [0.3, 0.56, 0.85, 1]],
+      [[0.25, 0, 0.25, 1], [0.25, 0.15, 0.85, 0.0], [0.25, 0.52, 0.8, 0.35]]
+    ];
+    stroke(c, '#fff', 7.5);
+    c.beginPath(); c.moveTo(74, 48); c.lineTo(128, 12); c.lineTo(182, 48); c.stroke();
+    c.beginPath(); c.moveTo(82, 52); c.lineTo(74, 224); c.moveTo(174, 52); c.lineTo(182, 224); c.stroke();
+    for (let k = 0; k < 6; k++) {
+      const oy = 32 + k * 35, ox = 102;
+      for (const s of rn[k]) {
+        c.beginPath(); c.moveTo(ox + s[0] * 52, oy + s[1] * 25); c.lineTo(ox + s[2] * 52, oy + s[3] * 25); c.stroke();
+      }
+      stroke(c, '#9ef7ff', 3.5);
+      c.beginPath(); c.moveTo(78, oy + 12); c.lineTo(36 + (k % 2) * 14, oy + 26); c.moveTo(178, oy + 12); c.lineTo(220 - (k % 2) * 14, oy + 26); c.stroke();
+      stroke(c, '#fff', 7.5);
     }
   });
 
@@ -814,6 +895,8 @@ function placePortfolio(ctx) {
   Object.assign(PF_ZONES[2], { pinX: lx, pinY: ly + 7.6, pinZ: lz, baseY: ly + 2.2, trailX: lx + lFwX * 6.8, trailZ: lz + lFwZ * 6.8, arriveR: 11.5, itype: 'lab' });
   Object.assign(PF_ZONES[3], { pinX: tx + thx * 0.5, pinY: ty + 5.55, pinZ: tz + thz * 0.5, baseY: ty + 2.0, trailX: tx + tFwX * 8.8, trailZ: tz + tFwZ * 8.8, arriveR: 11.5, itype: 'contact' });
 
+  const colosseum = placeColosseum(ctx, { interact, colCyl, colPad, addHolo, kelpRing, rotY });
+
   PF_DATA = {
     GY, GN,
     holo: new Float32Array(holo),
@@ -821,6 +904,7 @@ function placePortfolio(ctx) {
     glass: new Float32Array(glass),
     interact,
     lab: { x: lx, y: ly, z: lz, yaw: lYaw },
+    colosseum,
     colCyl, colPad
   };
   return PF_DATA;
@@ -873,6 +957,20 @@ function collidePortfolio() {
     const ox = F[CX] - p[0], oz = F[CZ] - p[1];
     if (ox * ox + oz * oz < p[2] * p[2] && F[CY] < p[3] + 0.52 && F[CY] > p[3] - 1.2) F[CY] = p[3] + 0.52;
   }
+  // 4. Sunken Colosseum perimeter ruin wall (open through front gateway & above seating bowl)
+  const C = PF_DATA.colosseum;
+  if (C) {
+    const cx0 = F[CX] - C.x, cz0 = F[CZ] - C.z, cr = sqrt(cx0 * cx0 + cz0 * cz0), dy = F[CY] - C.y;
+    if (cr < 18.2 && dy < 0.72 && dy > -0.6) F[CY] = C.y + 0.72;
+    if (cr > 14.8 && cr < 17.6 && dy > -0.5 && dy < 5.2) {
+      const fx = sin(C.yaw), fz = cos(C.yaw);
+      const inGate = ((cx0 * fx + cz0 * fz) / max(cr, 0.1)) > 0.89;
+      if (!inGate && dy < 4.5) {
+        const sgn = cr >= 16.0 ? 1 : -1, pen = 1.15 - abs(cr - 16.0);
+        if (pen > 0 && cr > 0.1) { F[CX] += (cx0 / cr) * sgn * pen; F[CZ] += (cz0 / cr) * sgn * pen; }
+      }
+    }
+  }
 }
 
 // --- 5. Holographic UI, Raycast Interaction, Pathfinder & Camera Tween
@@ -881,8 +979,8 @@ function initPortfolioUI(onInteractHook) {
   const xh = $('xh'), xhl = $('xhl'), pfBar = $('pf'), pfi = $('pfi'), pfa = $('pfa'), pft = $('pft');
   const pfBtns = Array.from(pfBar.querySelectorAll('.pfb'));
   const pfToggle = $('pftog');
-  const mSoc = $('msoc'), mLore = $('mlore'), mLab = $('mlab'), mCon = $('mcon');
-  const allModals = [mSoc, mLore, mLab, mCon];
+  const mSoc = $('msoc'), mLore = $('mlore'), mLab = $('mlab'), mCon = $('mcon'), mKrk = $('mkrk');
+  const allModals = [mSoc, mLore, mLab, mCon, mKrk];
 
   // Populate Hero Lore & Project Showcase from PORTFOLIO data
   $('lore-title').textContent = PORTFOLIO.heroLore.title;
@@ -918,6 +1016,8 @@ function initPortfolioUI(onInteractHook) {
     closeModal(false);
   };
   $('soc-no').onclick = () => closeModal(true);
+  $('krk-act').onclick = () => { closeModal(false); triggerKrakenSummon(); };
+  $('krk-no').onclick = () => closeModal(true);
 
   // Contact / Hire Me Google Sheets submission
   const fCon = $('con-form'), fStat = $('con-stat'), fBtn = $('con-send');
@@ -971,10 +1071,10 @@ function initPortfolioUI(onInteractHook) {
     mQr.hidden = true; go(); lookAt(...POSES[3]); selectPF(3, true);
     openModal(PF_DATA.interact.find((x) => x.type === 'contact'));
   };
-  const LOCS = ['1 · Social Shrine', '2 · Hero Statue', '3 · Sunken Lab', '4 · Abyssal Throne', '5 · Shipwreck', '6 · Kelp Pillar', '7 · Sponge Canyon', '8 · Purple Grotto'];
+  const LOCS = ['1 · Social Shrine', '2 · Hero Statue', '3 · Sunken Lab', '4 · Abyssal Throne', '5 · Sunken Colosseum', '6 · Shipwreck', '7 · Kelp Pillar', '8 · Sponge Canyon', '9 · Purple Grotto'];
   dLoc.innerHTML = '<div class=dhdr>LOCATIONS</div>' + LOCS.map((n, i) => `<button data-i=${i}>${n}</button>`).join('');
   dLoc.querySelectorAll('button').forEach((b, i) => {
-    b.onclick = () => { dLoc.hidden = true; go(); lookAt(...POSES[i]); if (i < 4) selectPF(i, true); };
+    b.onclick = () => { dLoc.hidden = true; go(); lookAt(...POSES[i]); if (i < PF_ZONES.length) selectPF(i, true); };
   });
   const bSnd = $('m-snd'), bHud = $('m-hud');
   bSnd.onclick = () => { sound(); mute(); bSnd.textContent = `Sound: ${muted ? 'Off' : 'On'}`; };
@@ -1029,6 +1129,8 @@ function initPortfolioUI(onInteractHook) {
     } else if (item.type === 'contact') {
       fStat.textContent = '';
       mCon.hidden = false;
+    } else if (item.type === 'kraken') {
+      mKrk.hidden = false;
     }
     body.className = 'g u';
     if (document.pointerLockElement) document.exitPointerLock();
@@ -1071,8 +1173,8 @@ function initPortfolioUI(onInteractHook) {
     if (menu || modalOpen || e.repeat) return;
     if (e.code === 'KeyG') pfToggle.click();
     if (e.code === 'KeyF' && typeof bench === 'undefined') tryInteract();
-    // main.js already warped the camera (lookAt) for Digit1-4 before this listener runs
-    if (e.code >= 'Digit1' && e.code <= 'Digit4') selectPF(e.code.charCodeAt(5) - 49, true);
+    // main.js already warped the camera (lookAt) for Digit1-5 before this listener runs
+    if (e.code >= 'Digit1' && e.code <= 'Digit5') selectPF(e.code.charCodeAt(5) - 49, true);
   });
 
   onInteractHook(() => {
@@ -1129,7 +1231,7 @@ function updatePortfolio(dt, ibTrail) {
 
   // 3. Pathfinder live distances (true 3D, to the establishment itself), auto-arrival, floor trail & waypoint pin
   const cx = F[CX], cy = F[CY], cz = F[CZ];
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < PF_ZONES.length; i++) {
     const z = PF_ZONES[i], d = hypot(z.x - cx, z.baseY - cy, z.z - cz), here = d <= z.arriveR;
     const b = UI_REFS.pfBtns[i], t = here ? 'HERE' : `${round(d)}m`;
     b.classList.toggle('here', here);

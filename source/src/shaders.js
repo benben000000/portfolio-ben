@@ -79,8 +79,9 @@ fn dens(p: vec3f) -> f32 {
     let a = P[k]; let b = P[k + 1u]; k += 2u;
     d = smin(d, seg3(p + w * 2., a.xyz, b.xyz) - a.w, 2.);
   }
-  let pfPad = max(max(ss(13.5, 8.5, length(p.xz - vec2f(-22., -56.))), ss(9.5, 5.5, length(p.xz - vec2f(8., 26.)))),
-                  max(ss(13.5, 8.5, length(p.xz - vec2f(76., 54.))), ss(12.5, 7.5, length(p.xz - vec2f(-64., 66.)))));
+  let pfPad = max(max(max(ss(13.5, 8.5, length(p.xz - vec2f(-22., -56.))), ss(9.5, 5.5, length(p.xz - vec2f(8., 26.)))),
+                      max(ss(13.5, 8.5, length(p.xz - vec2f(76., 54.))), ss(12.5, 7.5, length(p.xz - vec2f(-64., 66.))))),
+                  ss(23.5, 17.0, length(p.xz - vec2f(86., -46.))));
   d = mix(d, -44. - p.y, pfPad * .95);
   return min(d, 3. - p.y);
 }
@@ -387,6 +388,16 @@ fn engUV(tile: i32, uv: vec2f) -> vec4f {
       else if (abs(lp.x) > .52) { eng = engUV(6, vec2f((abs(lp.x) - .55) / .45, 1. - lp.y / 1.15)); }
     } else if (kind == 7 && on.y > .45 && on.z > .30) {
       eng = engUV(7, vec2f(lp.x / .68 + .5, .5 - ((lp.y - 1.18) * .6 + (.04 - lp.z) * .8) / .56));
+    } else if (kind == 8) {
+      if (on.y > .65 && lp.y > 1.85) {
+        eng = engUV(10, vec2f(lp.x / .84 + .5, lp.z / .84 + .5));
+      } else if (abs(on.z) > .55 && lp.y > .78 && lp.y < 1.76) {
+        eng = engUV(9, vec2f(lp.x / .74 + .5, 1. - (lp.y - .80) / .92));
+      } else if (abs(on.x) > .55 && lp.y > .78 && lp.y < 1.76) {
+        eng = engUV(5, vec2f(lp.z / .78 + .5, 1. - (lp.y - .80) / .92));
+      }
+    } else if (kind == 9 && abs(on.x) > .45 && lp.y > .9 && lp.y < 3.8 && lp.z > 13.0) {
+      eng = engUV(9, vec2f((lp.z - 15.8) / 1.4 + .5, 1. - (lp.y - .9) / 2.8));
     }
     vao *= 1. - eng.b * .6;
     alb *= 1. - eng.b * .38;
@@ -718,10 +729,24 @@ fn quad(i: u32) -> vec2f { return vec2f(f32(i & 1u), f32(i >> 1u)) * 2. - 1.; }
   var c = mix(lo, hi, ss(-.5, .8, i.uv.y + rim * .4)) * (.5 + 1.2 * rim) + E * hl * 1.6;
   var al = disc * sat(.03 + rim * rim * rim * .9 + hl);
   let v = i.wp - g.cam.xyz; let d = length(v);
-  let T = exp(-SIG.g * d) * ss(1.2, 3., d);
+  let T = exp(-SIG.g * d) * ss(.14, .45, d);
   c = c * T + fogIn(g.cam.xyz, v / d, d, z, g.sun.xyz) * (1. - T);
   al *= mix(.35, 1., T);
   return vec4f(min(max(c * al, vec3f(0.)), vec3f(20.)), al);
+}
+@vertex fn vsDynBub(@builtin(vertex_index) vi: u32, @location(0) a: vec4f, @location(1) b: vec4f) -> VO {
+  var o: VO; let q = quad(vi); let t = g.cam.w;
+  let age = t - b.x;
+  if (age < 0. || age > b.z || a.w <= 0.) { o.cp = vec4f(0., 0., 2., 1.); return o; }
+  let life = age / max(b.z, 1e-3); let h = age * b.y;
+  var p = a.xyz + vec3f(0., h, 0.);
+  let wob = (.028 + h * .045) * (.5 + fract(b.w * 13.7));
+  p.x += sin(age * 4.5 + b.w * 40.) * wob; p.z += cos(age * 3.9 + b.w * 29.) * wob;
+  let sz = a.w * (.62 + .65 * life) * ss(0., .08, life) * (1. - ss(.75, 1., life)) * ss(0., -.6, p.y);
+  let w = p + (g.right.xyz * q.x + g.up.xyz * q.y) * sz;
+  o.cp = g.vp * vec4f(w, 1.); o.uv = q; o.wp = p;
+  o.pr = vec4f(b.w, sz, shadow1(p), 0.);
+  return o;
 }
 @vertex fn vsSnow(@builtin(vertex_index) vi: u32, @location(0) a: vec4f) -> VO {
   var o: VO; let q = quad(vi); let t = g.cam.w;
@@ -729,19 +754,21 @@ fn quad(i: u32) -> vec2f { return vec2f(f32(i & 1u), f32(i >> 1u)) * 2. - 1.; }
   var p = a.xyz * B + vec3f(t * .22, t * .05, t * .13) + .5 * vec3f(sin(t * .3 + a.x * 60.), sin(t * .23 + a.y * 50.), cos(t * .27 + a.z * 70.));
   p = g.cam.xyz + (fract((p - g.cam.xyz) / B + .5) - .5) * B;
   let d = length(p - g.cam.xyz);
+  let spd = g.mis.w;
   let sz = (.012 + .045 * a.w * a.w * a.w);
-  let w = p + (g.right.xyz * q.x + g.up.xyz * q.y) * max(sz, d * .0011);
+  let st = spd * 1.45 * ss(4.2, .45, d);
+  let w = p + (g.right.xyz * q.x + g.up.xyz * q.y * (1. + spd * .3) - g.fwd.xyz * (q.y * st)) * max(sz, d * .0011);
   o.cp = g.vp * vec4f(w, 1.); o.uv = q; o.wp = p;
-  let fade = ss(B * .5, B * .32, d) * ss(.6, 2.5, d) * min(1., sz / (d * .0011)) * ss(-.3, -1.5, p.y);
+  let fade = ss(B * .5, B * .32, d) * ss(.20, 1.4, d) * min(1., sz / (d * .0011)) * ss(-.3, -1.5, p.y);
   let tw = .6 + .4 * sin(t * (1. + a.w * 2.) + a.x * 100.);
-  o.pr = vec4f(fade * tw, shadow1(p), a.w, d);
+  o.pr = vec4f(fade * tw, shadow1(p), spd * ss(4.2, .6, d), d);
   return o;
 }
 @fragment fn fsSnow(i: VO) -> @location(0) vec4f {
   let r = length(i.uv);
   let m = ss(1., .2, r);
   let z = zone(i.wp);
-  let c = (sunE(i.wp.y, z) * i.pr.y * .8 + amb(i.wp, vec3f(0., 1., 0.), 1., z) * .3) * mix(vec3f(1.), vec3f(.7, 1., .9), i.pr.z);
+  let c = (sunE(i.wp.y, z) * i.pr.y * .8 + amb(i.wp, vec3f(0., 1., 0.), 1., z) * .35) * mix(vec3f(1.), vec3f(.38, .94, 1.0), sat(i.pr.z));
   return vec4f(min(max(c * m * m * i.pr.x * exp(-SIG.g * i.pr.w), vec3f(0.)), vec3f(8.)), 0.);
 }
 `;
@@ -958,6 +985,52 @@ fn sdSeg(p: vec2f, a: vec2f, b: vec2f) -> f32 { let pa = p - a; let ba = b - a; 
     let motif = ss(.04, .005, abs(length(uv - vec2f(0., .12)) - .35)) + ss(.02, 0., abs(uv.y + .45)) * step(abs(uv.x), .6);
     let scan = .84 + .16 * sin(uv.y * 80. - t * 3.);
     intensity = (frame * 2.1 + motif * 1.6 + .20 * step(max(abs(uv.x), abs(uv.y)), .86)) * scan;
+  } else if (md == 8) {
+    // colosseum central arcane hexagram summoning circle (Tile 11 + crisp hexagram geometry)
+    let r = length(uv);
+    let e = textureSampleLevel(tE, sC, vec2f(.75, .5) + (clamp(uv * .5 + .5, vec2f(.015), vec2f(.985))) * .25, 0.);
+    let an = t * .12; let cs = cos(an); let sn = sin(an);
+    let rp = vec2f(uv.x * cs - uv.y * sn, uv.x * sn + uv.y * cs);
+    let ap = vec2f(abs(rp.x), rp.y);
+    var hs = 1e3;
+    hs = min(hs, sdSeg(ap, vec2f(0., .72), vec2f(.6235, -.36)));
+    hs = min(hs, sdSeg(ap, vec2f(0., -.36), vec2f(.6235, -.36)));
+    hs = min(hs, sdSeg(ap, vec2f(0., -.72), vec2f(.6235, .36)));
+    hs = min(hs, sdSeg(ap, vec2f(0., .36), vec2f(.6235, .36)));
+    let hex = ss(.028, .005, hs) * 2.1 + exp(-hs * 18.) * .55;
+    let ring = ss(.032, .005, abs(r - .90)) * 2.1 + ss(.026, .004, abs(r - .73)) * 1.8 + ss(.022, .004, abs(r - .41)) * 1.5;
+    let pulse = .85 + .15 * sin(t * 2.4 - r * 6.);
+    let flare = 1. + i.ph * .45;
+    intensity = (e.a * 2.2 + hex + ring) * pulse * flare * (1. - ss(.96, 1., r));
+  } else if (md == 9) {
+    // vertical cyan summoning energy pillar beam
+    let core = exp(-abs(uv.x) * 4.5) * 1.6 + exp(-abs(uv.x) * 12.) * 2.0;
+    let s1 = sin(uv.y * 9. - t * 6.5 + i.ph); let s2 = cos(uv.y * 13. - t * 8.2 - i.ph);
+    let rib = ss(.16, .02, abs(uv.x - s1 * .36 * (1. - uv.y * .2))) + ss(.14, .02, abs(uv.x - s2 * .24)) * .8;
+    let vFade = ss(1., .65, abs(uv.y)) * (1. - ss(.82, 1., abs(uv.x)));
+    intensity = (core + rib * 1.9) * vFade * clamp(i.ph * .35, 0., 2.4);
+  } else if (md == 10) {
+    // swirling cyan vortex / shockwave ring
+    let r = length(uv); let an = atan2(uv.y, uv.x);
+    let r1 = ss(.075, .01, abs(r - .82)) * (.45 + .55 * sin(an * 3. - t * 5.5 + i.ph * 3.));
+    let r2 = ss(.055, .01, abs(r - .58)) * (.4 + .6 * cos(an * 2. + t * 4.2 - i.ph * 2.));
+    let glow = exp(-abs(r - .76) * 8.) * .55 * (1. - ss(.9, 1., r));
+    intensity = (r1 * 2.4 + r2 * 1.7 + glow) * clamp(i.ph * .28, .05, 2.2);
+  } else if (md == 11) {
+    // first-person wrist cyan water vortex ring
+    let r = length(uv); let an = atan2(uv.y, uv.x);
+    let life = clamp(i.ph * .1, 0., 1.);
+    let arc = ss(-.35, .55, sin(an + t * 3.5 + life * 4.));
+    let ring = ss(.095, .015, abs(r - (.52 + (1. - life) * .36))) * arc;
+    col = vec3f(.32, .94, 1.0);
+    intensity = (ring * .95 + exp(-abs(r - .7) * 9.) * .16 * arc) * life * life * (1. - ss(.92, 1., r));
+  } else if (md == 12) {
+    // first-person hand current slipstream streak
+    let life = clamp(i.ph * .1, 0., 1.);
+    let curve = sin(uv.y * 3.5 + life * 5.) * .18;
+    let line = ss(.28, .04, abs(uv.x - curve)) * ss(1., .15, abs(uv.y));
+    col = vec3f(.55, .97, 1.0);
+    intensity = line * .95 * life;
   } else {
     // soft cyan volumetric doorway / holo-emitter glow
     let r = length(uv);
@@ -966,5 +1039,219 @@ fn sdSeg(p: vec2f, a: vec2f, b: vec2f) -> f32 { let pa = p - a; let ba = b - a; 
   }
   let atten = exp(-sg(zone(i.wp)) * d) * ss(145., 85., d);
   return vec4f(min(max(col * intensity * atten, vec3f(0.)), vec3f(14.)), 0.);
+}
+`;
+
+
+// ---------------------------------------------------------------- colossal Kraken (GPU breathing mantle + 8-arm wave kinematics)
+const W_KRAKEN = S_B + /*wgsl*/`
+struct KI { @location(0) p: vec3f, @location(1) n: vec4f, @location(2) a: vec4f, @location(3) b: vec4f, @location(4) c: vec4f };
+struct KO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) op: vec3f,
+  @location(3) @interpolate(flat) pr: vec4f, @location(4) ao: f32 };
+fn kh31(p: vec3f) -> f32 { var q = fract(p * vec3f(.1031, .1030, .0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+fn kvn(p: vec3f) -> f32 {
+  let i = floor(p); let f = fract(p); let u = f * f * (3. - 2. * f);
+  return mix(mix(mix(kh31(i), kh31(i + vec3f(1., 0., 0.)), u.x), mix(kh31(i + vec3f(0., 1., 0.)), kh31(i + vec3f(1., 1., 0.)), u.x), u.y),
+             mix(mix(kh31(i + vec3f(0., 0., 1.)), kh31(i + vec3f(1., 0., 1.)), u.x), mix(kh31(i + vec3f(0., 1., 1.)), kh31(i + vec3f(1., 1., 1.)), u.x), u.y), u.z);
+}
+fn kfbm(p: vec3f) -> f32 { return .67 * kvn(p) + .33 * kvn(p * 2.03 + vec3f(17.1, 31.7, 5.3)); }
+fn rotY2(v: vec3f, a: f32) -> vec3f { let c = cos(a); let s = sin(a); return vec3f(v.x * c + v.z * s, v.y, -v.x * s + v.z * c); }
+fn kSeg(p: vec2f, a: vec2f, b: vec2f) -> f32 { let pa = p - a; let ba = b - a; let h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0., 1.); return length(pa - ba * h); }
+@vertex fn vsHead(i: KI) -> KO {
+  var o: KO;
+  if (i.a.w <= .001) { o.cp = vec4f(0., 0., 2., 1.); return o; }
+  let t = g.cam.w;
+  let mT = clamp((i.p.y * .62 - i.p.z * .78) / 6.2, 0., 1.);
+  let br = sin(t * 1.35 - mT * 1.55);
+  var lp = i.p;
+  let rSw = 1. + .085 * br * ss(.08, .48, mT);
+  lp.x *= rSw; lp.y = mix(lp.y, lp.y * rSw, .5);
+  lp -= vec3f(0., .62, -.78) * (.20 * br * ss(.18, .88, mT));
+  let nod = .042 * cos(t * 1.35);
+  lp = vec3f(lp.x, lp.y * cos(nod) - lp.z * sin(nod), lp.y * sin(nod) + lp.z * cos(nod));
+  let bob = vec3f(0., .38 * sin(t * 1.35 - .55), 0.);
+  let w = i.a.xyz + bob + rotY2(lp * i.a.w, i.b.x);
+  o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = rotY2(i.n.xyz, i.b.x); o.op = i.p;
+  o.pr = vec4f(i.c.x, i.b.w, 0., 0.); o.ao = i.n.w;
+  return o;
+}
+fn armSpine(s: f32, i: KI, t: f32) -> vec3f {
+  let ph = i.c.y; let sc = i.a.w;
+  let az = (i.c.x / 8.) * TAU + .3927;
+  let sa = sin(az); let ca = cos(az);
+  let r0 = .98;
+  let rad = s * 9.2 - pow(ss(.48, 1., s), 1.85) * (4.1 + .55 * sin(t * .92 + ph));
+  let drop = -s * 4.4 * (1. - .38 * s) + pow(ss(.50, 1., s), 2.0) * (2.6 + .65 * sin(t * 1.05 + ph));
+  let wvY = sin(t * 1.55 - s * 5.2 + ph) * .78 * pow(s, 1.35) + sin(t * 1.35 - s * 1.7) * .32 * s;
+  let wvL = cos(t * 1.15 - s * 4.5 + ph * 1.3) * 1.15 * pow(s, 1.35) + sin(ss(.55, 1., s) * 3.2) * .65 * sign(cos(ph + .3));
+  let lx = sa * (r0 + rad) + ca * wvL;
+  let lz = ca * (r0 + rad) - sa * wvL;
+  let ly = -.18 + drop + wvY + .38 * sin(t * 1.35 - .55);
+  let pCrown = i.a.xyz + rotY2(vec3f(lx, ly, lz) * sc, i.b.x);
+  let bAz = i.c.w; let bR = i.c.z;
+  let bSa = sin(bAz); let bCa = cos(bAz);
+  let bOut = s * 2.1 + pow(ss(.62, 1., s), 1.9) * 1.6 * sin(t * 2.1 + ph);
+  let bSw = sin(t * 2.75 - s * 5.6 + ph) * 1.12 * pow(s, 1.25);
+  let pBurst = vec3f(i.a.x + bSa * (bR + bOut) + bCa * bSw, i.a.y - .4 + s * 10.6 - pow(ss(.62, 1., s), 2.1) * 2.6, i.a.z + bCa * (bR + bOut) - bSa * bSw);
+  return mix(pCrown, pBurst, i.b.y);
+}
+@vertex fn vsArm(i: KI) -> KO {
+  var o: KO;
+  if (i.a.w <= .001 || i.b.z <= .002) { o.cp = vec4f(0., 0., 2., 1.); return o; }
+  let t = g.cam.w; let em = clamp(i.b.z, .01, 1.);
+  let s = clamp(i.p.z * em, 0., 1.);
+  let P = armSpine(s, i, t);
+  let P0 = armSpine(max(s - .015, 0.), i, t);
+  let P1 = armSpine(min(s + .015, 1.), i, t);
+  let T = normalize(P1 - P0);
+  let az = (i.c.x / 8.) * TAU + .3927;
+  let refC = rotY2(vec3f(sin(az) * .35, 1., cos(az) * .35), i.b.x);
+  let refB = vec3f(-sin(i.c.w) * .65, .25, -cos(i.c.w) * .65);
+  let S = normalize(cross(mix(refC, refB, i.b.y), T));
+  let Up = normalize(cross(T, S));
+  let xSc = i.a.w * min(1., em * 1.35 + .2);
+  let w = P + (S * i.p.x + Up * i.p.y) * xSc;
+  o.cp = g.vp * vec4f(w, 1.); o.wp = w;
+  o.n = normalize(S * i.n.x + Up * i.n.y + T * i.n.z);
+  o.op = vec3f(i.p.x, i.p.y, s);
+  o.pr = vec4f(i.c.x, i.b.w, i.c.y, s); o.ao = i.n.w;
+  return o;
+}
+@fragment fn fsKraken(i: KO, @builtin(front_facing) ff: bool) -> @location(0) vec4f {
+  let n = normalize(i.n) * select(-1., 1., ff);
+  let dist = length(i.wp - g.cam.xyz);
+  let isHead = i.pr.x < -.5;
+  let tx = textureSample(tD, sR, select(vec2f(atan2(i.op.y, i.op.x) * .25, i.op.z * 3.2), i.op.xz * .18 + i.op.y * .14, isHead));
+  let bump = textureSample(tD, sR, i.wp.xz * .12 + i.wp.y * .09);
+  var alb = mix(vec3f(.040, .095, .118), vec3f(.155, .265, .285), sat(tx.b * 1.15));
+  var emi = vec3f(0.); var gloss = .28;
+  let pulse = .78 + .22 * sin(g.cam.w * 1.35 - select(i.pr.w * 3.0 + i.pr.z, i.op.y * .25, isHead));
+  let glowB = i.pr.y;
+  if (isHead && i.ao > .88) {
+    // glowing cyan cephalopod almond eye + dark horizontal slit pupil
+    let slit = ss(.025, .095, abs(i.op.y - 1.24 + .02 * sin(i.op.x * 3.5)));
+    alb = vec3f(.05, .65, .82) * (.2 + .8 * slit);
+    emi = vec3f(.06, .95, 1.18) * (1.2 + 2.8 * slit) * pulse * glowB;
+    gloss = .85;
+  } else if (!isHead && i.ao > .88) {
+    // glowing cyan suction cup center
+    alb = vec3f(.08, .72, .88);
+    emi = vec3f(.06, .88, 1.12) * (1.35 + .55 * pulse) * glowB;
+    gloss = .45;
+  } else if (!isHead && i.ao > .68) {
+    // pale fleshy suction cup rim
+    alb = vec3f(.19, .36, .39) * (.7 + .5 * tx.b);
+    gloss = .35;
+  } else if (i.ao < -.25) {
+    // encrusted barnacles
+    alb = vec3f(.46, .44, .37) * (.65 + .6 * bump.b);
+    gloss = .1;
+  } else {
+    // weathered cephalopod hide + velvet moss on dorsal crests
+    let moss = ss(.56, .86, n.y + (tx.a - .5) * .42) * ss(.35, .75, bump.b);
+    alb = mix(alb, vec3f(.06, .20, .05) * (.6 + .6 * bump.b), moss * .72);
+    // branching bioluminescent cyan veins + Elder Futhark dorsal rune spine + forehead sigil
+    let vnR = 1. - abs(kfbm(i.op * select(vec3f(3.0, 3.0, 5.5), vec3f(1.45), isHead) + 3.1) * 2. - 1.);
+    var vein = ss(.952, .990, vnR) * select(ss(-.1, .5, i.op.y + .06) * (1. - i.pr.w * .7), ss(.25, 1.4, length(i.op.xy)), isHead);
+    if (isHead) {
+      if (i.op.z > .25 && i.op.y > 1.35 && i.op.y < 3.45) {
+        let p = vec2f(abs(i.op.x), i.op.y);
+        var sg0 = kSeg(p, vec2f(0., 1.58), vec2f(0., 3.22));
+        sg0 = min(sg0, kSeg(p, vec2f(0., 2.48), vec2f(.34, 2.58)));
+        sg0 = min(sg0, kSeg(p, vec2f(.34, 2.58), vec2f(.64, 2.44)));
+        sg0 = min(sg0, kSeg(p, vec2f(.58, 1.74), vec2f(1.08, 1.52)));
+        vein = max(vein, ss(.068, .016, sg0) * 1.45 + exp(-sg0 * 16.) * .38);
+      }
+      if (i.op.z < -.15 && (i.op.y + i.op.z * .52) > 1.45) {
+        let u = i.op.x / 2.2 + .5; let v = (-i.op.z - .35) / 3.85;
+        if (u > 0. && u < 1. && v > 0. && v < 1.) {
+          let dr = textureSampleLevel(tE, sC, vec2f(0., .75) + clamp(vec2f(u, v), vec2f(.015), vec2f(.985)) * .25, 0.);
+          vein = max(vein, dr.a * 1.65);
+        }
+      }
+    }
+    emi = vec3f(.05, .86, 1.08) * vein * 2.4 * pulse * glowB;
+    alb = mix(alb, vec3f(.10, .62, .78), sat(vein) * .45);
+  }
+  let N = normalize(n + (vec3f(tx.r, tx.g, bump.r) - .5) * .65);
+  let L = g.sun.xyz; let V = normalize(g.cam.xyz - i.wp);
+  let z = zone(i.wp); let v1 = vol(i.wp + N * 1.2);
+  let E = sunE(i.wp.y, z) * (.25 + .75 * shadow4(i.wp + N * .35));
+  let ca = caus(i.wp, dist); let ndl = sat(dot(N, L));
+  var c = alb * (E * ndl * (.18 + ca * 2.0) + amb(i.wp, N, v1.g, z) * 1.25 + side(i.wp, N, .7, z) * .55) + emi;
+  let H = normalize(V + L);
+  c += E * (.25 + ca) * pow(sat(dot(N, H)), mix(14., 48., gloss)) * gloss * ndl * 1.5;
+  c += amb(i.wp, reflect(-V, N), v1.g, z) * (.15 + gloss * .5) * pow(1. - sat(dot(N, V)), 2.8);
+  return fin(fog(c, i.wp, z));
+}
+`;
+
+// ---------------------------------------------------------------- first-person diver hands & forearms viewmodel
+const W_HAND = S_B + /*wgsl*/`
+struct HI { @location(0) p: vec3f, @location(1) n: vec4f, @location(2) a: vec4f, @location(3) b: vec4f, @location(4) c: vec4f };
+struct HO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) lp: vec3f,
+  @location(3) aux: f32, @location(4) glow: f32 };
+@vertex fn vs(i: HI) -> HO {
+  var o: HO;
+  if (i.a.w <= .001) { o.cp = vec4f(0., 0., 2., 1.); return o; }
+  var lp = i.p; var ln = i.n.xyz; let aux = i.n.w;
+  if (aux < -.1) {
+    let fIdx = round((-aux - .25) / .15);
+    if (fIdx < 3.5 && lp.z < -.098) {
+      let t = clamp((-lp.z - .098) / .092, 0., 1.);
+      let ang = i.c.y * t * 1.18;
+      let dz = lp.z + .098; let dy = lp.y;
+      let cs = cos(ang); let sn = sin(ang);
+      lp.z = -.098 + dz * cs + dy * sn;
+      lp.y = dy * cs - dz * sn;
+      let ny0 = ln.y; let nz0 = ln.z;
+      ln.z = nz0 * cs + ny0 * sn; ln.y = ny0 * cs - nz0 * sn;
+      lp.x += (fIdx - 1.5) * .0065 * i.c.z * t;
+    } else if (fIdx >= 3.5 && lp.x < -.02) {
+      let t = clamp((-.02 - lp.x) / .06, 0., 1.);
+      lp.y -= i.c.y * .022 * t;
+      lp.x += i.c.y * .014 * t;
+    }
+  }
+  o.lp = lp;
+  lp.x *= i.c.x; ln.x *= i.c.x;
+  let vc = i.a.xyz + qrot(i.b, lp) * i.a.w;
+  let nc = qrot(i.b, ln);
+  let wOff = g.right.xyz * vc.x + g.up.xyz * vc.y - g.fwd.xyz * vc.z;
+  o.wp = g.cam.xyz + wOff;
+  o.cp = g.vp * vec4f(g.cam.xyz + wOff * .42, 1.);
+  o.n = normalize(g.right.xyz * nc.x + g.up.xyz * nc.y - g.fwd.xyz * nc.z);
+  o.aux = aux; o.glow = i.c.w;
+  return o;
+}
+@fragment fn fs(i: HO, @builtin(front_facing) ff: bool) -> @location(0) vec4f {
+  let n = normalize(i.n) * select(-1., 1., ff);
+  let tx = textureSample(tD, sR, i.lp.xz * 12.);
+  // dark slate-grey diving glove & wetsuit forearm with raised knuckle pad & cyan trim piping
+  var alb = mix(vec3f(.042, .062, .078), vec3f(.075, .105, .125), tx.b * .5);
+  var gloss = .28;
+  if (i.aux > .68) {
+    // matte slate dorsal knuckle armor plate
+    alb = mix(vec3f(.095, .135, .162), vec3f(.125, .172, .200), tx.a * .5);
+    gloss = .36;
+  } else if (i.lp.y < -.005 && i.lp.z < .01) {
+    // darker textured tactical palm grip
+    alb *= .72; gloss = .18;
+  }
+  // thin glowing cyan trim piping along outer forearm and wrist cuff
+  let armTrim = step(.020, i.lp.z) * step(-.008, i.lp.y) * ss(.0046, .0016, abs(abs(i.lp.x) - .030));
+  let cuffTrim = step(.42, i.aux) * step(i.aux, .60) * ss(.0034, .0012, abs(i.lp.z - .006));
+  let trim = sat(armTrim + cuffTrim);
+  let emi = vec3f(.10, .86, 1.05) * trim * (1.55 + .75 * i.glow);
+  alb = mix(alb, vec3f(.18, .75, .90), trim * .5);
+  let L = g.sun.xyz; let V = normalize(g.cam.xyz - i.wp);
+  let z = zone(g.cam.xyz); let vv = vol(g.cam.xyz);
+  let E = sunE(i.wp.y, z) * (.35 + .65 * shadow4(g.cam.xyz + L * .45));
+  let ca = caus(i.wp, 1.2); let ndl = sat(dot(n, L));
+  var c = alb * (E * ndl * (.25 + ca * 1.4) + amb(i.wp, n, vv.g, z) * 1.25 + side(i.wp, n, .7, z) * .5) + emi;
+  let H = normalize(V + L);
+  c += E * pow(sat(dot(n, H)), mix(14., 42., gloss)) * gloss * ndl * 1.4;
+  c += amb(i.wp, reflect(-V, n), vv.g, z) * .28 * pow(1. - sat(dot(n, V)), 2.6);
+  return fin(fog(c, i.wp, z));
 }
 `;

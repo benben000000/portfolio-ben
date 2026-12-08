@@ -441,6 +441,20 @@ button:active, a:active { transform: translateY(1px); filter: brightness(.92); }
 }
 .lab-diag { font: 600 .62em/1.6 ui-monospace, Consolas, monospace; color: #82efffcc; text-align: left; }
 
+/* 5. Summoning Pedestal Hologram Prompt (Kraken) */
+#mkrk { padding: 1.5em; }
+@media (min-width: 781px) { #mkrk { justify-content: flex-end; padding-right: 14vw; } }
+#krk-card { width: min(23em, 88vw); padding: 1.6em 2.1em; text-align: center; }
+#krk-q { font-size: 1.25em; letter-spacing: .09em; color: #eafcff; text-shadow: 0 0 16px #59f5ffaa; }
+#krk-sub { margin-top: .35em; font-size: .68em; letter-spacing: .12em; color: #7ff3ffaa; }
+#krk-acts { display: flex; justify-content: center; gap: .85em; margin-top: 1.2em; }
+#krk-act {
+  padding: .52em 1.5em !important; font-size: .92em !important; letter-spacing: .14em !important;
+  background: linear-gradient(180deg, #62f4ff, #16aec4) !important; color: #03202b !important;
+  box-shadow: 0 0 18px #38f6ff88, inset 0 0 0 1px #d4feff !important;
+}
+#krk-no { padding: .52em 1.15em !important; font-size: .82em !important; color: #9eefff !important; }
+
 /* 4. Contact / Hire Me Stone Tablet Form (Image 1 bottom-right) */
 #mcon { padding: 1.5em; }
 #con-card { width: min(24em, 90vw); padding: 1.6em 1.8em; text-align: center; }
@@ -558,7 +572,7 @@ a.inline {
       <div class=dhdr>QUALITY &amp; SETTINGS</div>
       <div id=q><button>Eco</button><button>Low</button><button>Medium</button><button>High</button></div>
       <div class=srow><button id=m-snd>Sound: On</button><button id=m-hud>Stats HUD: Off</button></div>
-      <div id=dctrl><b>Controls:</b> WASD Swim · Q/E Down/Up · Shift Fast · Mouse/Drag Look · Click/F Interact · G Pathfinder · 1–8 Locations<br><b>Touch:</b> Left Stick Swim · Drag Look · Tap Interact</div>
+      <div id=dctrl><b>Controls:</b> WASD Swim · Q/E Down/Up · Shift Fast · Mouse/Drag Look · Click/F Interact · G Pathfinder · 1–9 Locations<br><b>Touch:</b> Left Stick Swim · Drag Look · Tap Interact</div>
     </div>
   </div>
   <p id=mcred>Base Template: <a href=https://github.com/Noniv/abyssal-garden target=_blank rel=noopener>Abyssal Garden</a> by Maksymilian Dendura (Noniv)</p>
@@ -592,6 +606,7 @@ a.inline {
   <div class=pfb><button class=pfn>2 · HERO <span class=pfd>--m</span></button><button class=pfw title="Warp">⌖</button></div>
   <div class=pfb><button class=pfn>3 · LAB <span class=pfd>--m</span></button><button class=pfw title="Warp">⌖</button></div>
   <div class=pfb><button class=pfn>4 · THRONE <span class=pfd>--m</span></button><button class=pfw title="Warp">⌖</button></div>
+  <div class=pfb><button class=pfn>5 · COLOSSEUM <span class=pfd>--m</span></button><button class=pfw title="Warp">⌖</button></div>
 </div>
 
 <div id=msoc class=hmodal hidden>
@@ -658,6 +673,15 @@ a.inline {
       <button id=con-send type=submit>SEND</button>
       <div id=con-stat></div>
     </form>
+  </div>
+</div>
+
+<div id=mkrk class=hmodal hidden>
+  <div id=krk-card class=hcard>
+    <button class=mclose aria-label=Close>×</button>
+    <p id=krk-q>SUMMON THE KRAKEN?</p>
+    <p id=krk-sub>ANCIENT COLOSSEUM SEAL · DEPTH 44M</p>
+    <div id=krk-acts><button id=krk-act>[ACTIVATE]</button><button id=krk-no>Cancel</button></div>
   </div>
 </div>
 

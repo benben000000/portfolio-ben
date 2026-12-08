@@ -105,9 +105,12 @@ const shadowPipe = (m, vsE, buffers, o = {}) => device.createRenderPipeline({ la
   depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less', depthBias: 2, depthBiasSlopeScale: 1.5 } });
 
 await say('Compiling shaders…', 0.05, 300);
-const mSolid = mod(W_SOLID), mLeaf = mod(W_LEAF), mAnim = mod(W_ANIM), mSurf = mod(W_SURF), mSpr = mod(W_SPR), mGlass = mod(W_GLASS), mHolo = mod(W_HOLO);
+const mSolid = mod(W_SOLID), mLeaf = mod(W_LEAF), mAnim = mod(W_ANIM), mSurf = mod(W_SURF), mSpr = mod(W_SPR), mGlass = mod(W_GLASS), mHolo = mod(W_HOLO), mKraken = mod(W_KRAKEN), mHand = mod(W_HAND);
 const pTerrain = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { cull: 'back' });
 const pSolid = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid]);
+const pKrakenHead = scenePipe(mKraken, 'vsHead', 'fsKraken', [vbSolid, ibSolid]);
+const pKrakenArm = scenePipe(mKraken, 'vsArm', 'fsKraken', [vbSolid, ibSolid]);
+const pHand = scenePipe(mHand, 'vs', 'fs', [vbSolid, ibSolid]);
 const pLeaf = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 9 } });
 const pLeaf5 = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 5 } });
 const pLeafS = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 3, FAR: 70 } });
@@ -116,6 +119,7 @@ const pFish = scenePipe(mAnim, 'vsFish', 'fsFish', [vbSolid, ibAnim]);
 const pManta = scenePipe(mAnim, 'vsManta', 'fsManta', [vbSolid, ibAnim]);
 const pSurf = scenePipe(mSurf, 'vs', 'fs', [], { strip: true }), pBack = scenePipe(mSurf, 'vsB', 'fsB', [], { strip: true });
 const pBub = scenePipe(mSpr, 'vsBub', 'fsBub', [ibBub], { strip: true, blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } });
+const pDynBub = scenePipe(mSpr, 'vsDynBub', 'fsBub', [ibBub], { strip: true, blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } });
 const ADD = { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } };
 const pGlass = scenePipe(mGlass, 'vs', 'fs', [vbSolid, ibSolid], { blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } });
 const pHolo = scenePipe(mHolo, 'vs', 'fs', [ibHoloL], { strip: true, blend: ADD });
@@ -205,16 +209,17 @@ let CG = new Int8Array(64 * 65534);
 await say('Carving canyons…', 0.32, 400);
 const T = buildTerrain(D);
 
-// preset viewpoints (position, look-at), keys 1-8 (1-4 portfolio landmarks, 5-8 abyssal wonders)
+// preset viewpoints (position, look-at), keys 1-9 (1-5 portfolio & kraken landmarks, 6-9 abyssal wonders)
 const POSES = [
   [-22, 2.4, -42.5, -22, -42.2, -56], // 1: Social Monument Circle
   [10, 2.2, 8, 8, -40, 26],        // 2: Hero Statue (About Me) — also initial dive vista
   [60, 2.4, 44, 76, -40, 54],      // 3: Sunken Laboratory (Projects)
   [-51, 2.2, 53, -64, -42, 66],    // 4: Abyssal Throne & Contact Tablet
-  [50, 1.3, 34, 58, -23, 8],       // 5: Shipwreck
-  [-26, 2.2, -100, 0, -9, -108],   // 6: Surface Pillar & Kelp Forest
-  [-55, 1.5, -18, -60, -30, 8],    // 7: Sponge Garden
-  [3, 1.6, 62, 1, -28, 100],       // 8: Purple Grotto
+  [61.5, 2.8, -29.7, 86, -40.5, -46], // 5: Sunken Colosseum & Kraken Seal
+  [50, 1.3, 34, 58, -23, 8],       // 6: Shipwreck
+  [-26, 2.2, -100, 0, -9, -108],   // 7: Surface Pillar & Kelp Forest
+  [-55, 1.5, -18, -60, -30, 8],    // 8: Sponge Garden
+  [3, 1.6, 62, 1, -28, 100],       // 9: Purple Grotto
 ];
 // 60 s camera path (position + look-at, Catmull-Rom): the world generator keeps it clear, dev.js flies along it
 const FLY = new Float32Array([
@@ -299,7 +304,9 @@ meshes.push(meshFluke(), meshShip().build(), meshManta().build(), meshFish().bui
   meshChunk(3).build(), meshChunk(11).build(), meshChunk(29).build(), meshChunk(5, 3).build(), meshChunk(17, 3).build(), meshChunk(41, 3).build(), meshChunk(9, 1).build(), meshCoral(0, 1).build(), meshCoral(1, 1).build(), meshChunk(5, 2, 1).build(), meshChunk(17, 2, 1).build(), meshChunk(41, 2, 1).build(),
   meshFlagstones().build(), meshMenhir(0), meshMenhir(1), meshMenhir(2), meshPlinth().build(), meshHeroStatue(),
   meshLabHull().build(), meshLabDomeFrame().build(), meshLabAccents().build(), meshLabGlass().build(),
-  meshThroneDais().build(), meshThrone().build(), meshLectern().build());
+  meshThroneDais().build(), meshThrone().build(), meshLectern().build(),
+  meshColosseumArena().build(), meshColosseumArcade().build(), meshSummonPedestal().build(),
+  meshKrakenHead(), meshKrakenArm().build(), meshDiverArm().build());
 let nV = 0, nI = 0;
 for (const m of meshes) { m.v0 = nV; m.i0 = nI; nV += m.nv; nI += m.ib.length; }
 const allV = new Uint8Array(nV * 16), allI = new Uint32Array(nI);
@@ -311,6 +318,10 @@ const solidData = new Float32Array((nSolid + 1) * 12); solidData.set(Wd.solids.d
 const ibSolids = buf(solidData, BU.VERTEX);
 const ibGlass = buf(Wd.pf.glass, BU.VERTEX), ibHolo = buf(Wd.pf.holo, BU.VERTEX);
 const ibTrail = device.createBuffer({ size: trailBuf.byteLength, usage: BU.VERTEX | BU.COPY_DST });
+const ibKraken = device.createBuffer({ size: krakenBuf.byteLength, usage: BU.VERTEX | BU.COPY_DST });
+const ibHands = device.createBuffer({ size: handsBuf.byteLength, usage: BU.VERTEX | BU.COPY_DST });
+const ibDynBub = device.createBuffer({ size: dynBubBuf.byteLength, usage: BU.VERTEX | BU.COPY_DST });
+const ibDynHolo = device.createBuffer({ size: dynHoloBuf.byteLength, usage: BU.VERTEX | BU.COPY_DST });
 const ibChunk = Wd.chunks.map((c) => buf(c.data, BU.VERTEX)), ibProp = Wd.props.map((c) => buf(c.data, BU.VERTEX));
 const ibBig = buf(new Uint8Array(Wd.big.buf), BU.VERTEX), ibBigF = buf(new Uint8Array(Wd.bigF.buf), BU.VERTEX), ibSmall = buf(new Uint8Array(Wd.small.buf), BU.VERTEX);
 const ibFish = buf(Wd.fish, BU.VERTEX), ibManta = buf(Wd.mantas, BU.VERTEX), ibBubbles = buf(Wd.bubbles, BU.VERTEX), ibSnowB = buf(Wd.snow, BU.VERTEX);
@@ -493,6 +504,16 @@ function render() {
   drawCells(r, T.start, T.lo, T.hi, 1.5, 1, 0, 0, 240, tanX, tanY);
   r.setPipeline(pSolid); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
   for (let i = 0; i < Wd.solids.ranges.length; i++) { const g = Wd.solids.ranges[i]; if (g[1]) r.drawIndexed(meshes[i].ib.length, g[1], meshes[i].i0, meshes[i].v0, g[0]); }
+  if (krakenDraw > 0) {
+    r.setPipeline(pKrakenHead); r.setVertexBuffer(1, ibKraken);
+    r.drawIndexed(meshes[42].ib.length, 1, meshes[42].i0, meshes[42].v0, 0);
+    r.setPipeline(pKrakenArm); r.setVertexBuffer(1, ibKraken);
+    r.drawIndexed(meshes[43].ib.length, 8, meshes[43].i0, meshes[43].v0, 1);
+  }
+  if (handsDraw > 0) {
+    r.setPipeline(pHand); r.setVertexBuffer(1, ibHands);
+    r.drawIndexed(meshes[44].ib.length, 2, meshes[44].i0, meshes[44].v0, 0);
+  }
   for (let i = 0; i < NCHUNK; i++) {
     const c = Wd.chunks[i], big = i > 2 && i < 6; r.setVertexBuffer(1, ibChunk[i]);
     drawCells(r, c.start, c.lo, c.hi, 3, meshes[14 + i], 0, 0, i > 5 ? 30 : big ? 40 : 96, tanX, tanY);
@@ -515,7 +536,9 @@ function render() {
   r.setPipeline(pGlass); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, ibGlass); r.setIndexBuffer(ibMesh, 'uint32'); r.drawIndexed(meshes[35].ib.length, 1, meshes[35].i0, meshes[35].v0, 0);
   r.setPipeline(pHolo); r.setVertexBuffer(0, ibHolo); r.draw(4, Wd.pf.nHolo);
   if (trailCount > 0) { r.setVertexBuffer(0, ibTrail); r.draw(4, trailCount); }
+  if (dynHoloCount > 0) { r.setVertexBuffer(0, ibDynHolo); r.draw(4, dynHoloCount); }
   r.setPipeline(pBub); r.setVertexBuffer(0, ibBubbles); r.draw(4, LV > 1 ? nBub >> 1 : nBub);
+  if (dynBubCount > 0) { r.setPipeline(pDynBub); r.setVertexBuffer(0, ibDynBub); r.draw(4, dynBubCount); }
   r.setPipeline(pGl); r.setVertexBuffer(0, ibGl); r.draw(4, LV > 1 ? nGl >> 1 : nGl);
   r.setPipeline(pSnow); r.setVertexBuffer(0, ibSnowB); r.draw(4, LV > 1 ? nSnow >> 1 : nSnow);
   r.end();
@@ -608,6 +631,7 @@ function frame(now) {
     collide();
   }
   updatePortfolio(dt, ibTrail);
+  updateKrakenAndHands(dt, ibKraken, ibHands, ibDynBub, ibDynHolo);
   render();
   if (hud) {
     hN++; if (dtr > hMax) hMax = dtr; if (dtr < hMin) hMin = dtr; if (dtr > hPer * 1.5) { hLate++; hTot++; }
@@ -625,7 +649,7 @@ const key = (e, v) => {
       if (e.code === 'KeyH') { hud = !hud; hTot = 0; hPer = 1e9; info.textContent = ''; }
       else if (e.code === 'KeyM') mute();
       else if (e.code === 'Escape') ui(true);
-      else if (e.code >= 'Digit1' && e.code <= 'Digit8') lookAt(...POSES[e.code.charCodeAt(5) - 49]);
+      else if (e.code >= 'Digit1' && e.code <= 'Digit9') lookAt(...POSES[e.code.charCodeAt(5) - 49]);
     }
   }
 };

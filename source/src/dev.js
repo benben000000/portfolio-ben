@@ -35,7 +35,7 @@
         // a benchmark hides the stats line and holds the resolution: dynT at -Infinity keeps frame() from tuning it
         if (bench) { hud = false; info.textContent = ''; dynT = -Infinity; }
       }
-    } else if (/Digit[1-8]/.test(e.code)) stop();
+    } else if (/Digit[1-9]/.test(e.code)) stop();
   });
-  window._dev = { F, POSES, lookAt, pf: () => PF_DATA, tryInteract, close: () => window.closeModal && window.closeModal(false) };
+  window._dev = { F, POSES, lookAt, pf: () => PF_DATA, tryInteract, close: () => window.closeModal && window.closeModal(false), summon: () => triggerKrakenSummon() };
 }
