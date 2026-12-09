@@ -3,22 +3,44 @@
 // ============================================================================
 const $ = (id) => document.getElementById(id);
 const canvas = $('c'), info = $('i'), body = document.body;
-// loading bar: glides #b and interpolates #pct smoothly while GPU/CPU work runs
-let loaded = 0, pctCur = 0, pctTgt = 0, pctTimer = 0, dead;
-const setPct = (v) => { $('pct').textContent = Math.round(v) + '%'; };
+// loading bar: single source of truth for #b width and #pct text (zero desync)
+let curPct = 0, creepId = 0, dead;
+const elBar = $('b'), elPct = $('pct');
+const setLoad = (p) => {
+  if (p > curPct) curPct = p > 100 ? 100 : p;
+  elBar.style.width = curPct.toFixed(2) + '%';
+  elPct.textContent = Math.round(curPct) + '%';
+};
+const startCreep = (ceil) => {
+  cancelAnimationFrame(creepId);
+  const step = () => {
+    if (curPct < ceil) {
+      setLoad(curPct + (ceil - curPct) * 0.035);
+      creepId = requestAnimationFrame(step);
+    }
+  };
+  creepId = requestAnimationFrame(step);
+};
 const say = (m, to, ms) => {
   if (!dead) $('s').textContent = m;
-  const a = $('b').animate([{ width: (loaded * 100) + '%' }, { width: (to * 100) + '%' }], { duration: ms, fill: 'forwards', easing: 'cubic-bezier(.3,.5,.5,1)' });
-  loaded = to; pctTgt = to * 100;
-  clearInterval(pctTimer);
-  const t0 = performance.now(), p0 = pctCur;
-  pctTimer = setInterval(() => {
-    const u = Math.min(1, (performance.now() - t0) / Math.max(ms, 1));
-    pctCur = p0 + (pctTgt - p0) * (1 - (1 - u) * (1 - u));
-    setPct(pctCur);
-    if (u >= 1) clearInterval(pctTimer);
-  }, 30);
-  return new Promise((r) => { a.ready.then(() => setTimeout(r)); setTimeout(r, document.hidden ? 0 : 1e3); });
+  cancelAnimationFrame(creepId);
+  const target = to * 100;
+  if (document.hidden) { setLoad(target); return Promise.resolve(); }
+  const p0 = curPct, dur = Math.min(Math.max(ms * 0.16, 130), 240);
+  const t0 = performance.now();
+  return new Promise((resolve) => {
+    const tick = (now) => {
+      const u = Math.min(1, (now - t0) / dur);
+      const e = 1 - (1 - u) * (1 - u) * (1 - u);
+      setLoad(p0 + (target - p0) * e);
+      if (u < 1) requestAnimationFrame(tick);
+      else {
+        if (target < 99) startCreep(Math.min(99, target + 12));
+        requestAnimationFrame(() => resolve());
+      }
+    };
+    requestAnimationFrame(tick);
+  });
 };
 const fail = (m) => { throw new Error(m, { cause: 1 }); }; // cause marks a message that is shown as it is
 if (!navigator.gpu) fail('This scene needs WebGPU. Try a current Chrome, Edge, or Safari 26+.');
@@ -105,7 +127,7 @@ const shadowPipe = (m, vsE, buffers, o = {}) => device.createRenderPipeline({ la
   primitive: { topology: o.strip ? 'triangle-strip' : 'triangle-list', cullMode: o.cull || 'none' },
   depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less', depthBias: 2, depthBiasSlopeScale: 1.5 } });
 
-await say('Compiling shaders…', 0.05, 300);
+await say('Compiling shaders…', 0.14, 300);
 const mSolid = mod(W_SOLID), mLeaf = mod(W_LEAF), mAnim = mod(W_ANIM), mSurf = mod(W_SURF), mSpr = mod(W_SPR), mGlass = mod(W_GLASS), mHolo = mod(W_HOLO), mKraken = mod(W_KRAKEN), mHand = mod(W_HAND);
 const pTerrain = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { cull: 'back' });
 const pSolid = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid]);
@@ -160,7 +182,7 @@ const SUN = (() => { const v = [0.27, 1, -0.24], l = hypot(...v); return v.map((
 }
 
 // ---------------------------------------------------------------- world generation
-await say('Sculpting the seabed…', 0.25, 1200);
+await say('Sculpting the seabed…', 0.36, 900);
 // marks a load in progress (quality.js); leaving the page before it ends is not a crash
 keep('abyssalLoad', 1);
 addEventListener('pagehide', () => keep('abyssalLoad', ''));
@@ -209,7 +231,7 @@ let CG = new Int8Array(64 * 65534);
   }
   CG = CG.slice(0, n * 64);
 }
-await say('Carving canyons…', 0.32, 400);
+await say('Carving canyons…', 0.52, 400);
 const T = buildTerrain(D);
 
 // preset viewpoints (position, look-at), keys 1-9 (1-5 portfolio & kraken landmarks, 6-9 abyssal wonders)
@@ -288,14 +310,14 @@ function flyAt() {
 for (let t = 0; t <= FLYT; t += 0.1) { F[FLT] = t; flyAt(); flyPts.push([F[CX], F[CY], F[CZ]]); }
 for (const p of POSES) flyPts.push([p[0], -40, p[2]]);
 
-await say('Growing kelp…', 0.73, 2500);
+await say('Growing kelp…', 0.78, 1200);
 const Wd = makeWorld(D, T, flyPts, POSES);
 for (const p of POSES) p[1] += Wd.gy(p[0], p[2]);
 const hy0 = Wd.gy(8, 26);
 const MENU_POSE = [11.4, hy0 + 1.65, 19.8, 6.0, hy0 + 3.45, 26.5];
 D = Wd.gy = T.smp = null; // with gy goes the generator's working memory (about 200 MB)
 
-await say('Building set pieces…', 0.94, 1200);
+await say('Building set pieces…', 0.92, 900);
 // mesh ids: 0-3 boulders, 4-6 sponges, 7-8 coral, 9 tube sponge, 10 whale fluke, 11 ship, 12 manta, 13 fish,
 // 14-20 rock chunks + pebbles, 21-22 coral LOD, 23-25 far LOD of the large rock chunks
 const meshes = [meshChunk(1, 3), meshChunk(7, 3), meshChunk(13, 3), meshChunk(22, 3),
@@ -729,8 +751,9 @@ document.addEventListener('pointerlockchange', () => { if (!modalOpen) ui(!docum
 UI_REFS = initPortfolioUI((fn) => { onInteractCb = fn; });
 // draw the first frame and wait for the GPU to finish it (pipelines get compiled on first use) before the reveal
 lookAt(...MENU_POSE);
-await say('Letting the light in…', 1, 400);
+await say('Letting the light in…', 0.97, 300);
 render(); await Q.onSubmittedWorkDone();
+await say('Ready', 1.0, 140);
 setTimeout(keep, 15e3, 'abyssalLoad', ''); // the load counts as survived after 15 s of frames
 ui(true);
 requestAnimationFrame((t) => { F[LAST] = t; requestAnimationFrame(frame); });
