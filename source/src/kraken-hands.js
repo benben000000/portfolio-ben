@@ -401,7 +401,7 @@ function meshDiverArm() {
 
 // ---------------------------------------------------------------- Placement + Runtime State & Buffers
 const DYN_BUB_MAX = 320, DYN_HOLO_MAX = 256;
-const krakenBuf = new Float32Array(9 * 16);
+const krakenBuf = new Float32Array(9 * 24);
 const handsBuf = new Float32Array(2 * 12);
 const dynBubBuf = new Float32Array(DYN_BUB_MAX * 8);
 const dynHoloBuf = new Float32Array(DYN_HOLO_MAX * 12);

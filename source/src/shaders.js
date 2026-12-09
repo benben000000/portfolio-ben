@@ -1092,9 +1092,9 @@ fn sdSeg(p: vec2f, a: vec2f, b: vec2f) -> f32 { let pa = p - a; let ba = b - a; 
 `;
 
 
-// ---------------------------------------------------------------- colossal Kraken (GPU breathing mantle + 3-state 8-arm wave kinematics)
+// ---------------------------------------------------------------- colossal Kraken (GPU breathing mantle + whip-like 8-arm spline kinematics)
 const W_KRAKEN = S_B + /*wgsl*/`
-struct KI { @location(0) p: vec3f, @location(1) n: vec4f, @location(2) a: vec4f, @location(3) b: vec4f, @location(4) c: vec4f, @location(5) d: vec4f };
+struct KI { @location(0) p: vec3f, @location(1) n: vec4f, @location(2) a: vec4f, @location(3) b: vec4f, @location(4) c: vec4f, @location(5) d: vec4f, @location(6) e: vec4f, @location(7) f: vec4f };
 struct KO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) op: vec3f,
   @location(3) @interpolate(flat) pr: vec4f, @location(4) ao: f32 };
 fn kh31(p: vec3f) -> f32 { var q = fract(p * vec3f(.1031, .1030, .0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -1116,102 +1116,128 @@ fn kSeg(p: vec2f, a: vec2f, b: vec2f) -> f32 { let pa = p - a; let ba = b - a; l
   lp.x *= rSw; lp.y = mix(lp.y, lp.y * rSw, .45);
   lp += vec3f(0., .62, -.78) * (-mp * .42 * ss(.15, .90, mT));
   let rk = clamp(i.d.w, 0., 1.);
-  lp.z += rk * 3.75 * pow(mT, 1.15); lp.y += rk * .85 * pow(mT, 1.15);
+  lp.z += rk * 3.75 * pow(max(mT, 1e-4), 1.15); lp.y += rk * .85 * pow(max(mT, 1e-4), 1.15);
   let w = i.a.xyz + qrot(i.b, lp * i.a.w);
   o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = normalize(qrot(i.b, ln)); o.op = i.p;
   o.pr = vec4f(i.c.x, i.c.w, 0., 0.); o.ao = i.n.w;
   return o;
 }
-fn armLocalSpine(s: f32, i: KI, t: f32) -> vec3f {
-  let ph = i.c.y;
-  let az = (i.c.x / 8.) * TAU + .3927;
+fn tauAt(u: f32, i: KI) -> vec3f {
+  let armId = i.c.x; let clk = i.c.y;
+  let az = (armId / 8.) * TAU + .3927;
   let sa = sin(az); let ca = cos(az); let lat = abs(sa);
-  // 1. Base Idle Pose: undulating 8-arm hover with spiral curled tips
-  let r0 = .96;
-  let rad = s * (8.3 + 1.2 * lat) - pow(ss(.48, 1., s), 1.85) * (3.9 + .55 * sin(t * .95 + ph));
-  let drop = -s * (4.5 - 1.35 * lat) * (1. - .36 * s) + pow(ss(.50, 1., s), 2.0) * (2.75 + .65 * sin(t * 1.08 + ph));
-  let wvY = sin(t * 1.55 - s * 5.3 + ph) * .72 * pow(s, 1.35) + sin(t * 1.32 - s * 1.8) * .28 * s;
-  let wvL = cos(t * 1.18 - s * 4.6 + ph * 1.3) * 1.05 * pow(s, 1.35) + sin(ss(.54, 1., s) * 3.15) * .72 * select(-1., 1., sa >= 0.);
-  var p = vec3f(sa * (r0 + rad) + ca * wvL, -.18 + drop + wvY, ca * (r0 + rad) - sa * wvL);
+  let sideSign = select(-1., 1., sa >= 0.);
+  let R_dir = vec3f(sa, 0., ca); let L_dir = vec3f(ca, 0., -sa);
+  let seed = fract(armId * .618034 + .13);
+  let flex1 = pow(max(u, 1e-4), .88);
+  let flex2 = u * u;
+  let wAmp = i.f.z; let curlK = i.f.w;
+  // Low-frequency organic drift traveling outward from base to tip
+  let nP = (kvn(vec3f(armId * 4.13, clk * .25 - u * 1.5, 1.7)) - .5) * 2.;
+  let nY = (kvn(vec3f(armId * 5.71, clk * .22 - u * 1.4, 6.3)) - .5) * 2.;
+
+  // 1. IDLE lazy sinusoidal drift, dual-harmonic S-waves & loose Euler-spiral tip coil
+  let coilU = ss(.34, 1., u);
+  let el0 = mix(-.76, -.40, lat);
+  let tipCoil = (2.55 + .48 * sin(clk * .55 + seed * TAU)) * curlK * pow(max(coilU, 1e-4), 1.42);
+  var el = el0 + u * (.92 + .34 * lat) + tipCoil;
+  el += (sin(clk - u * 6.0) * .46 * flex1 + sin(clk * 1.73 - u * 11.2 + 1.1) * .24 * flex2 + nP * .36 * flex1) * wAmp;
+  var azOff = sideSign * .40 * pow(max(coilU, 1e-4), 1.25) - i.e.w * pow(max(u, 1e-4), 1.35);
+  azOff += (cos(clk * .84 - u * 5.4 + seed * 5.) * .46 * flex1 + sin(clk * 1.61 - u * 10.2) * .22 * flex2 + nY * .38 * flex1) * wAmp;
+
   // Intake gather
   let gath = clamp(-i.d.x, 0., 1.);
   if (gath > .001) {
-    p = vec3f(p.x * (1. - .38 * gath), p.y - .45 * gath * s, p.z * (1. - .38 * gath));
+    el = el - gath * .52 * (1. - coilU) + gath * .60 * pow(max(coilU, 1e-4), 1.4);
   }
-  // 2. Jet-Swimming streamlined horizontal trail behind pitched mantle (local -Y / +Z maps to world +Z rear)
+
+  // 2. Stage 2 Helicopter Spin & Stage 4 Slam Splay (base leads, flexible tip follows through)
+  let wSp = clamp(mix(max(i.d.y, 0.), max(i.f.y, 0.), ss(.12, .85, u)), 0., 1.);
+  if (wSp > .001) {
+    let elSp = -.10 + sin(clk - u * 7.6) * .32 * flex1 + sin(clk * 1.8 - u * 12.6) * .18 * flex2 + pow(max(ss(.68, 1., u), 1e-4), 1.55) * 1.05;
+    el = mix(el, elSp, wSp);
+  }
+  let wSl = clamp(mix(max(-i.d.y, 0.), max(-i.f.y, 0.), ss(.12, .85, u)), 0., 1.);
+  if (wSl > .001) {
+    let elSl = -.52 + u * .58 + sin(clk - u * 6.2) * .28 * flex1 + pow(max(ss(.50, 1., u), 1e-4), 1.42) * 2.75;
+    let azSl = (atan2(sideSign * (.42 + lat * .75), ca * .52) - az) + cos(clk * .9 - u * 5.8) * .24 * flex1;
+    el = mix(el, elSl, wSl); azOff = mix(azOff, azSl, wSl);
+  }
+
+  // 3. Stage 1 Whip-Crack Tentacle Smash (muscular base snaps first, tip lashes behind)
+  let sm = mix(i.d.z, i.f.x, ss(.10, .82, u));
+  if (sm < -.001) {
+    let wUp = clamp(-sm, 0., 1.);
+    let elUp = 1.22 - .52 * u + pow(max(ss(.52, 1., u), 1e-4), 1.35) * 1.65 + sin(clk - u * 6.4) * .30 * flex1;
+    el = mix(el, elUp, wUp);
+  } else if (sm > .001) {
+    let hitB = clamp(sm, 0., 1.);
+    let snapOver = max(sm - 1., 0.);
+    let azHit = atan2(sa * .84, .66 + abs(ca) * .64) - az;
+    let elHit = mix(-1.18, -.16, ss(.48, .86, u)) + pow(max(ss(.80, 1., u), 1e-4), 1.35) * (.88 + snapOver * 1.8) + sin(clk * 1.45 - u * 9.0) * (.22 + snapOver * .45) * flex2;
+    el = mix(el, elHit, hitB);
+    azOff = mix(azOff, azHit + sin(clk - u * 7.2) * .22 * flex1, hitB);
+  }
+
+  let H_dir = R_dir * cos(azOff) + L_dir * sin(azOff);
+  var tau = H_dir * cos(el) + vec3f(0., sin(el), 0.);
+
+  // 4. SWIMMING Jet-Propulsion Streamline (tight wake + fast, narrow trailing wave ripples)
   let wSwim = clamp(i.d.x, 0., 1.);
   if (wSwim > .001) {
-    let swX = sa * (.85 - .42 * s) + sin(t * 5.4 - s * 6.4 + ph) * .52 * pow(s, 1.25);
-    let swY = -.28 - s * 6.7 + cos(t * 5.6 - s * 6.8 + ph) * .48 * pow(s, 1.25);
-    let swZ = ca * .78 * (1. - .68 * s) + s * 6.4;
-    p = mix(p, vec3f(swX, swY, swZ), wSwim);
+    let sAxis = vec3f(0., -.731, .682);
+    let ripX = (sin(clk - u * 9.6) * .26 * flex1 + sin(clk * 1.79 - u * 16.0 + 1.2) * .15 * flex2 + nY * .14 * flex1) * wAmp;
+    let ripY = (cos(clk * .95 - u * 9.1 + seed * 4.) * .24 * flex1 + cos(clk * 1.67 - u * 15.2) * .14 * flex2 + nP * .14 * flex1) * wAmp;
+    let swimDir = normalize(mix(R_dir * .52 + sAxis * .85, sAxis * .97 + R_dir * .05, ss(0., .30, u)) + vec3f(ripX, ripY * .68, ripY * .73));
+    tau = normalize(mix(tau, swimDir, wSwim));
   }
-  // 3. Stage 2 Helicopter Spin & Stage 4 Slam Splay
-  let wSpin = clamp(i.d.y, 0., 1.);
-  if (wSpin > .001) {
-    let rSp = .98 + s * 9.4 - pow(ss(.72, 1., s), 2.) * 1.7;
-    let whip = -pow(s, 1.45) * 3.9 + sin(t * 7.5 - s * 5.8 + ph) * .45 * s;
-    let spY = -.26 + sin(t * 6.8 - s * 5.2 + ph) * .38 * s + pow(ss(.78, 1., s), 2.) * 1.1;
-    p = mix(p, vec3f(sa * rSp + ca * whip, spY, ca * rSp - sa * whip), wSpin);
-  }
-  let wSplay = clamp(-i.d.y, 0., 1.);
-  if (wSplay > .001) {
-    let rSl = .98 + s * 9.6 - pow(ss(.54, 1., s), 1.85) * 3.7;
-    let slX = select(-1., 1., sa >= 0.) * (.36 + lat * .74) * rSl;
-    let slZ = ca * rSl * .56 + sin(s * 4.2 + ph) * .45 * s;
-    let slY = -.22 - s * 2.45 * (1. - .52 * s) + pow(ss(.56, 1., s), 2.05) * 3.45;
-    p = mix(p, vec3f(slX, slY, slZ), wSplay);
-  }
-  // 4. Stage 1 Per-Arm Tentacle Smash (windup < 0, floor slam > 0)
-  let wUp = clamp(-i.d.z, 0., 1.);
-  if (wUp > .001) {
-    let upP = vec3f(sa * (.98 + s * 4.8), .2 + s * 6.4 - pow(ss(.62, 1., s), 2.) * 2.2, ca * (.98 + s * 2.6) - pow(s, 1.6) * 1.4);
-    p = mix(p, upP, wUp);
-  }
-  let wHit = clamp(i.d.z, 0., 1.);
-  if (wHit > .001) {
-    let reach = .98 + s * 8.4;
-    let hitY = -.25 - sin(min(s * 1.28, 1.) * 1.5708) * 6.35 + pow(ss(.75, 1., s), 2.) * 1.45;
-    let hitP = vec3f(sa * reach, hitY, .75 + abs(ca) * s * 6.2);
-    p = mix(p, hitP, wHit);
-  }
+
   // 5. Stage 3 Upward Rocket Stream (> 0) & Stage 4 Aerial Dive Tuck (< 0)
   let wRk = clamp(i.d.w, 0., 1.);
   if (wRk > .001) {
-    let rRk = .92 * (1. - .46 * s);
-    let rkX = sa * rRk + sin(t * 7.4 - s * 7.2 + ph) * .42 * pow(s, 1.25);
-    let rkZ = ca * rRk + cos(t * 6.8 - s * 6.8 + ph) * .36 * pow(s, 1.25);
-    p = mix(p, vec3f(rkX, -.22 - s * 9.3, rkZ), wRk);
+    let rkX = (sin(clk - u * 9.0) * .26 * flex1 + sin(clk * 1.75 - u * 14.8) * .14 * flex2) * wAmp;
+    let rkZ = (cos(clk * .92 - u * 8.6 + seed * 4.) * .24 * flex1 + cos(clk * 1.68 - u * 14.2) * .14 * flex2) * wAmp;
+    let rkDir = normalize(mix(R_dir * .38 + vec3f(0., -.92, 0.), vec3f(rkX, -1., rkZ), ss(0., .28, u)));
+    tau = normalize(mix(tau, rkDir, wRk));
   }
   let wDv = clamp(-i.d.w, 0., 1.);
   if (wDv > .001) {
-    let rDv = .88 * (1. - .52 * s);
-    let dvX = sa * rDv + sin(t * 8. - s * 6. + ph) * .25 * s;
-    let dvY = -.22 - s * 3.4 + pow(ss(.65, 1., s), 2.) * 1.1;
-    let dvZ = ca * rDv + s * 2.5;
-    p = mix(p, vec3f(dvX, dvY, dvZ), wDv);
+    let dvX = sin(clk * 1.4 - u * 9.8 + seed * 5.) * .24 * flex2;
+    let dvDir = normalize(mix(R_dir * .42 + vec3f(0., -.72, .56), vec3f(dvX, -.76, .65), ss(0., .35, u)));
+    tau = normalize(mix(tau, dvDir, wDv));
   }
-  return p;
-}
-fn armSpine(s: f32, i: KI, t: f32) -> vec3f {
-  return i.a.xyz + qrot(i.b, armLocalSpine(s, i, t) * i.a.w);
+  return tau;
 }
 @vertex fn vsArm(i: KI) -> KO {
   var o: KO;
   if (i.a.w <= .001) { o.cp = vec4f(0., 0., 2., 1.); return o; }
-  let t = g.cam.w; let s = clamp(i.p.z, 0., 1.);
-  let P = armSpine(s, i, t);
-  let P0 = armSpine(max(s - .015, 0.), i, t);
-  let P1 = armSpine(min(s + .015, 1.), i, t);
-  let T = normalize(P1 - P0);
-  let az = (i.c.x / 8.) * TAU + .3927;
+  let s = clamp(i.p.z, 0., 1.);
+  let armId = i.c.x; let az = (armId / 8.) * TAU + .3927;
+  let armLen = 9.6 + .45 * sin(armId * 2.3 + .7);
+  var locP = vec3f(sin(az) * .96, -.18, cos(az) * .96);
+  let du = s * .1;
+  if (s > 1e-4) {
+    for (var k = 0; k < 10; k++) {
+      let u = (f32(k) + .5) * du;
+      locP += tauAt(u, i) * (armLen * du);
+    }
+  }
+  let sPow = pow(max(s, 1e-4), 1.85);
+  let P = i.a.xyz + qrot(i.b, locP * i.a.w) + i.e.xyz * sPow;
+  let dPds = qrot(i.b, tauAt(s, i) * (armLen * i.a.w)) + i.e.xyz * (1.85 * pow(max(s, 1e-3), .85));
+  let T = normalize(dPds);
   var refUp = qrot(i.b, vec3f(sin(az) * .35, 1., cos(az) * .35));
   if (abs(dot(refUp, T)) > .92) { refUp = qrot(i.b, vec3f(sin(az), 0., cos(az))); }
   let S = normalize(cross(refUp, T));
   let Up = normalize(cross(T, S));
-  let w = P + (S * i.p.x + Up * i.p.y) * i.a.w;
+  // Subtle multi-axis axial twist (ventral suction cups roll organically along the wave)
+  let nTw = (kvn(vec3f(armId * 3.31, i.c.y * .24 - s * 1.3, 9.1)) - .5) * 2.;
+  let tw = (sin(i.c.y * .74 - s * 4.4 + armId) * .36 + nTw * .30 + clamp(i.e.w, -1.4, 1.4) * .24) * pow(max(s, 1e-4), 1.2);
+  let csT = cos(tw); let snT = sin(tw);
+  let St = S * csT + Up * snT; let Upt = Up * csT - S * snT;
+  let w = P + (St * i.p.x + Upt * i.p.y) * i.a.w;
   o.cp = g.vp * vec4f(w, 1.); o.wp = w;
-  o.n = normalize(S * i.n.x + Up * i.n.y + T * i.n.z);
+  o.n = normalize(St * i.n.x + Upt * i.n.y + T * i.n.z);
   o.op = vec3f(i.p.x, i.p.y, s);
   o.pr = vec4f(i.c.x, i.c.w, i.c.y, s); o.ao = i.n.w;
   return o;

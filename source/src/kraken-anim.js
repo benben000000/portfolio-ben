@@ -125,7 +125,8 @@ function spawnSplashCrown(x, y, z, rad, h, dur, panels = 4) {
   }
 }
 
-// --- Kraken Animation State Machine (Damped Blending Between All Poses)
+// --- Kraken Animation State Machine (Damped Blending + Physical Whip-Chain Delays)
+const ARM_SPEEDS = [1.00, 1.17, 0.89, 1.24, 0.94, 1.13, 0.86, 1.09];
 const KSM = {
   state: 'DORMANT',
   stT: 0,
@@ -139,7 +140,15 @@ const KSM = {
   yaw: 0, pit: 0, rol: 0,
   mantle: 0, glow: 1,
   swim: 0, spin: 0, rocket: 0,
+  armClock: new Float32Array([0.0, 1.35, 2.80, 4.15, 0.75, 2.15, 3.60, 5.05]),
+  freq: 1.35, waveAmp: 1.0, curlAmt: 1.05,
+  trailX: 86, trailY: -44, trailZ: -46,
+  trailVX: 0, trailVY: 0, trailVZ: 0,
+  yawLag: 0, yawLagVel: 0,
+  splayTip: 0, splayTipVel: 0,
   smash: new Float32Array(8),
+  smashTip: new Float32Array(8),
+  smashTipVel: new Float32Array(8),
   camFollow: false,
 };
 
@@ -150,6 +159,9 @@ function setKrakenState(nextState, customT = 0, withIntro = false) {
   if (!C) return;
   if (KSM.state === 'DORMANT') {
     KSM.x = C.x; KSM.y = C.y + KRAKEN_CFG.idleHoverY; KSM.z = C.z;
+    KSM.trailX = KSM.x; KSM.trailY = KSM.y; KSM.trailZ = KSM.z;
+    KSM.trailVX = KSM.trailVY = KSM.trailVZ = 0;
+    KSM.yawLag = KSM.yawLagVel = 0;
     KSM.sc = 1.0; KSM.yaw = C.yaw; KSM.pit = 0; KSM.rol = 0;
   }
   KSM.state = nextState;
@@ -168,10 +180,13 @@ function triggerKrakenSummon(mode = 'enrage') {
   const firstSummon = KSM.state === 'DORMANT';
   if (firstSummon) {
     KSM.x = C.x; KSM.y = C.y - 1.5; KSM.z = C.z; KSM.sc = 0.2;
+    KSM.trailX = KSM.x; KSM.trailY = KSM.y; KSM.trailZ = KSM.z;
+    KSM.trailVX = KSM.trailVY = KSM.trailVZ = 0;
+    KSM.yawLag = KSM.yawLagVel = KSM.splayTip = KSM.splayTipVel = 0;
     KSM.yaw = C.yaw; KSM.pit = 0; KSM.rol = 0;
     KSM.mantle = 0; KSM.glow = 2.0;
     KSM.swim = KSM.spin = KSM.rocket = 0;
-    KSM.smash.fill(0);
+    KSM.smash.fill(0); KSM.smashTip.fill(0); KSM.smashTipVel.fill(0);
     setKrakenState('ENRAGING', 0, true);
     if (window._sfx) window._sfx('summon');
   } else if (mode === 'swim') {
@@ -201,9 +216,11 @@ function updateKrakenAnim(dt, ibKraken, ibDebris, ibSilt) {
 
   if (KSM.state !== 'DORMANT') {
     KSM.stT += dt;
+    const prevYaw = KSM.yaw;
     let tgtX = C.x, tgtY = C.y + KRAKEN_CFG.idleHoverY, tgtZ = C.z, tgtSc = 1.0;
     let tgtYaw = KSM.yaw, tgtPit = 0, tgtRol = 0;
     let tgtMantle = 0, tgtGlow = 1.05, tgtSwim = 0, tgtSpin = 0, tgtRocket = 0;
+    let tgtFreq = 1.35, tgtWaveAmp = 1.0, tgtCurl = 1.05;
     const tgtSmash = [0, 0, 0, 0, 0, 0, 0, 0];
     const shortestYaw = (target) => KSM.yaw + (((target - KSM.yaw) % TAU + PI * 3) % TAU - PI);
 
@@ -216,6 +233,7 @@ function updateKrakenAnim(dt, ibKraken, ibDebris, ibSilt) {
       tgtRol = 0.035 * sin(t * 0.85);
       tgtMantle = 0.36 * sin(t * 1.32);
       tgtGlow = 1.05 + 0.15 * sin(t * 1.32);
+      tgtFreq = 1.35; tgtWaveAmp = 1.0; tgtCurl = 1.05;
       if (KSM.stT >= KRAKEN_CFG.idleDur) setKrakenState('SWIMMING', 0, false);
 
     } else if (KSM.state === 'SWIMMING') {
@@ -231,8 +249,9 @@ function updateKrakenAnim(dt, ibKraken, ibDebris, ibSilt) {
         tgtPit = mix(-0.32, -0.52, u);
         tgtRol = 0.08;
         tgtGlow = 1.15;
+        tgtFreq = 1.8; tgtWaveAmp = 0.85; tgtCurl = 1.15;
       } else if (cyc < 0.72) {
-        // Phase 2: Jet thrust (sharp contraction + horizontal mantle-first pitch + 8 streaming arms)
+        // Phase 2: Jet thrust (sharp contraction + horizontal mantle-first pitch + fast trailing ripples)
         const u = (cyc - 0.34) / 0.38;
         angVel = mix(0.18, 0.78, sin(u * PI));
         tgtMantle = -0.92 * sin(min(u * 1.35, 1) * PI * 0.65);
@@ -240,6 +259,7 @@ function updateKrakenAnim(dt, ibKraken, ibDebris, ibSilt) {
         tgtPit = -0.82;
         tgtRol = 0.14;
         tgtGlow = 1.55;
+        tgtFreq = 6.4; tgtWaveAmp = 1.15; tgtCurl = 0.45;
         if (rnd() < dt * 28 * vfxMul) {
           const sx = cos(KSM.yaw) * 0.3, sz = -sin(KSM.yaw) * 0.3;
           spawnDynBub(KSM.x + rr(-0.8, 0.8) + sx, KSM.y + rr(-0.5, 0.6), KSM.z + rr(-0.8, 0.8) + sz, rr(0.04, 0.11), rr(0.8, 1.8), rr(0.9, 1.7));
@@ -254,6 +274,7 @@ function updateKrakenAnim(dt, ibKraken, ibDebris, ibSilt) {
         tgtPit = mix(-0.68, -0.28, u);
         tgtRol = mix(0.12, 0.04, u);
         tgtGlow = 1.18;
+        tgtFreq = mix(4.2, 1.6, u); tgtWaveAmp = 0.95; tgtCurl = mix(0.55, 1.05, u);
       }
       KSM.swimAng += angVel * dt;
       const r = KRAKEN_CFG.swimOrbitR;
@@ -295,18 +316,19 @@ function updateKrakenAnim(dt, ibKraken, ibDebris, ibSilt) {
         KSM.shakeAmp = max(KSM.shakeAmp, 0.010 * beamPow);
 
       } else if (ct < KRAKEN_CFG.s1End) {
-        // === STAGE 1: TENTACLE SMASHES (Left -> Right -> Heavy Right) ===
+        // === STAGE 1: WHIP-CRACK TENTACLE SMASHES (Base snaps first, flexible tips lash after) ===
         KSM.stage = 1;
-        tgtX = C.x; tgtZ = C.z; tgtGlow = 1.85;
+        tgtX = C.x; tgtZ = C.z; tgtGlow = 1.95;
+        tgtFreq = 3.2; tgtWaveAmp = 1.15; tgtCurl = 0.90;
         if (ct < 1.25) {
           // Smash 1: viewer-left front arms (6, 7)
           const u = ct / 1.25;
           tgtYaw = shortestYaw(C.yaw + 0.16);
-          tgtRol = u < 0.72 ? mix(-0.08, 0.14, u / 0.72) : mix(0.14, -0.18, sstep(0.72, 0.9, u));
+          tgtRol = u < 0.70 ? mix(-0.08, 0.14, u / 0.70) : mix(0.14, -0.18, sstep(0.70, 0.9, u));
           tgtY = C.y + mix(5.4, 6.4, sin(u * PI));
-          const sm = u < 0.56 ? mix(-0.1, -0.96, sstep(0, 0.56, u)) : u < 0.76 ? mix(-0.96, 1.0, (u - 0.56) / 0.20) : mix(1.0, 0.15, (u - 0.76) / 0.24);
+          const sm = u < 0.54 ? mix(-0.1, -0.96, sstep(0, 0.54, u)) : u < 0.70 ? mix(-0.96, 1.0, (u - 0.54) / 0.16) : mix(1.0, 0.15, (u - 0.70) / 0.30);
           tgtSmash[6] = sm; tgtSmash[7] = sm * 0.92; tgtSmash[5] = sm * 0.35;
-          if (ct >= 0.88 && !(KSM.hitMask & 1)) {
+          if (ct >= 0.84 && !(KSM.hitMask & 1)) {
             KSM.hitMask |= 1;
             const ix = C.x - C.rx * 5.0 + C.fx * 3.8, iz = C.z - C.rz * 5.0 + C.fz * 3.8, iy = C.y + 0.32;
             spawnSplashCrown(ix, iy, iz, 2.5, 3.2, 0.78, 4);
@@ -328,11 +350,11 @@ function updateKrakenAnim(dt, ibKraken, ibDebris, ibSilt) {
           // Smash 2: viewer-right front arms (0, 1)
           const u = (ct - 1.25) / 1.20;
           tgtYaw = shortestYaw(C.yaw - 0.18);
-          tgtRol = u < 0.68 ? mix(0.08, -0.14, u / 0.68) : mix(-0.14, 0.20, sstep(0.68, 0.88, u));
-          tgtY = C.y + mix(6.8, 7.8, sin(u * PI));
-          const sm = u < 0.52 ? mix(-0.1, -1.0, sstep(0, 0.52, u)) : u < 0.74 ? mix(-1.0, 1.0, (u - 0.52) / 0.22) : mix(1.0, 0.15, (u - 0.74) / 0.26);
+          tgtRol = u < 0.66 ? mix(0.08, -0.14, u / 0.66) : mix(-0.14, 0.20, sstep(0.66, 0.88, u));
+          tgtY = C.y + mix(6.6, 7.6, sin(u * PI));
+          const sm = u < 0.50 ? mix(-0.1, -1.0, sstep(0, 0.50, u)) : u < 0.68 ? mix(-1.0, 1.0, (u - 0.50) / 0.18) : mix(1.0, 0.15, (u - 0.68) / 0.32);
           tgtSmash[0] = sm; tgtSmash[1] = sm * 0.94; tgtSmash[2] = sm * 0.38;
-          if (ct >= 2.08 && !(KSM.hitMask & 2)) {
+          if (ct >= 2.04 && !(KSM.hitMask & 2)) {
             KSM.hitMask |= 2;
             const ix = C.x + C.rx * 5.0 + C.fx * 3.8, iz = C.z + C.rz * 5.0 + C.fz * 3.8, iy = C.y + 0.32;
             spawnSplashCrown(ix, iy, iz, 2.4, 3.0, 0.72, 4);
@@ -356,10 +378,10 @@ function updateKrakenAnim(dt, ibKraken, ibDebris, ibSilt) {
           tgtYaw = shortestYaw(C.yaw - 0.32);
           tgtRol = 0.22 * sin(u * PI);
           tgtPit = 0.14 * sin(u * PI);
-          tgtY = C.y + mix(7.2, 6.2, sstep(0.4, 0.9, u));
-          const sm = u < 0.48 ? mix(-0.15, -1.0, sstep(0, 0.48, u)) : u < 0.68 ? mix(-1.0, 1.0, (u - 0.48) / 0.20) : mix(1.0, 0.1, (u - 0.68) / 0.32);
+          tgtY = C.y + mix(7.0, 6.0, sstep(0.4, 0.9, u));
+          const sm = u < 0.46 ? mix(-0.15, -1.0, sstep(0, 0.46, u)) : u < 0.64 ? mix(-1.0, 1.0, (u - 0.46) / 0.18) : mix(1.0, 0.1, (u - 0.64) / 0.36);
           tgtSmash[0] = sm; tgtSmash[1] = sm; tgtSmash[2] = sm * 0.75; tgtSmash[6] = -0.35;
-          if (ct >= 3.15 && !(KSM.hitMask & 4)) {
+          if (ct >= 3.12 && !(KSM.hitMask & 4)) {
             KSM.hitMask |= 4;
             const ix = C.x + C.rx * 5.8 + C.fx * 2.5, iz = C.z + C.rz * 5.8 + C.fz * 2.5, iy = C.y + 0.32;
             spawnSplashCrown(ix, iy, iz, 2.6, 3.2, 0.75, 4);
@@ -378,9 +400,20 @@ function updateKrakenAnim(dt, ibKraken, ibDebris, ibSilt) {
             if (window._sfx) window._sfx('smash');
           }
         }
+        // Emit trailing cyan water streaks & bubbles along whipping tentacle tips
+        for (let k = 0; k < 8; k++) {
+          if (abs(KSM.smashTipVel[k]) > 3.2 && rnd() < dt * 42 * vfxMul) {
+            const az = KSM.yaw + (k / 8) * TAU + 0.3927 - KSM.yawLag * 0.7;
+            const wr = mix(3.2, 7.6, clamp(KSM.smashTip[k], 0, 1));
+            const wy = KSM.y + mix(4.2, -3.5, clamp((KSM.smashTip[k] + 1) * 0.5, 0, 1));
+            const wx = KSM.x + sin(az) * wr, wz = KSM.z + cos(az) * wr;
+            spawnDynBub(wx + rr(-0.5, 0.5), wy + rr(-0.4, 0.4), wz + rr(-0.5, 0.5), rr(0.05, 0.14), rr(1.5, 3.2), rr(0.9, 1.6));
+            spawnBossHolo(14, wx, wy, wz, cos(az), 0, -sin(az), 0.18, 1.45, 0, 1, 0, 0.32);
+          }
+        }
 
       } else if (ct < KRAKEN_CFG.s2End) {
-        // === STAGE 2: HELICOPTER SPIN (Horizontal 8-Arm Disc + Whirlpool Rings & Sparks) ===
+        // === STAGE 2: HELICOPTER SPIN (High-Curvature Whip Disc + Trailing Water/Bubble Streaks) ===
         KSM.stage = 2;
         const u = (ct - KRAKEN_CFG.s1End) / (KRAKEN_CFG.s2End - KRAKEN_CFG.s1End);
         if (!(KSM.hitMask & 8)) { KSM.hitMask |= 8; if (window._sfx) window._sfx('spin'); }
@@ -391,7 +424,8 @@ function updateKrakenAnim(dt, ibKraken, ibDebris, ibSilt) {
         if (u > 0.86) tgtSpin = mix(1.0, 0.15, (u - 0.86) / 0.14);
         tgtGlow = 2.35;
         tgtMantle = -0.25;
-        const omega = 10.6 * sin(u * PI);
+        tgtFreq = 5.8; tgtWaveAmp = 1.25; tgtCurl = 0.75;
+        const omega = 11.4 * pow(max(sin(u * PI), 1e-4), 0.72);
         KSM.yaw += omega * dt;
         tgtYaw = KSM.yaw;
 
@@ -403,12 +437,15 @@ function updateKrakenAnim(dt, ibKraken, ibDebris, ibSilt) {
           const ra = t * (4.2 + r * 1.1) + r * 1.5;
           pushDynHolo(C.x, ry, C.z, rad, cos(ra), 0, sin(ra), rad, -sin(ra), 0, cos(ra), 10 + clamp(ringPow * 0.95, 0.1, 0.96));
         }
-        // Swirling bubbles, bioluminescent cyan spark trails & outer seabed dust ring
-        if (rnd() < dt * 42 * vfxMul) {
-          const a = rnd() * TAU, rr0 = rr(5.5, 9.8);
-          const tx = -sin(a), tz = cos(a);
-          spawnDynBub(C.x + cos(a) * rr0, C.y + rr(2.0, 5.2), C.z + sin(a) * rr0, rr(0.06, 0.16), rr(1.5, 3.2), rr(1.0, 2.0));
-          spawnBossHolo(14, C.x + cos(a) * rr0, C.y + rr(2.2, 5.2), C.z + sin(a) * rr0, tx, 0, tz, 0.22, 1.35, -tx, 0.15, -tz, 0.42);
+        // Tip whip streaks & swirling bubbles emitted from the 8 lagged arm tips
+        for (let k = 0; k < 8; k++) {
+          if (rnd() < dt * 10 * vfxMul) {
+            const tipAz = KSM.yaw + (k / 8) * TAU + 0.3927 - KSM.yawLag * 0.92;
+            const rr0 = rr(6.8, 9.2), sx = sin(tipAz), cz = cos(tipAz);
+            const tx = -cz, tz = sx;
+            spawnDynBub(C.x + sx * rr0, KSM.y - rr(0.1, 0.9), C.z + cz * rr0, rr(0.05, 0.15), rr(1.2, 2.8), rr(0.9, 1.8));
+            spawnBossHolo(14, C.x + sx * rr0, KSM.y - 0.35, C.z + cz * rr0, tx, 0, tz, 0.22, 1.55, -tx, 0.08, -tz, 0.38);
+          }
         }
         if (rnd() < dt * 16 * vfxMul) {
           const a = rnd() * TAU, rr0 = rr(6.2, 10.2);
@@ -417,11 +454,12 @@ function updateKrakenAnim(dt, ibKraken, ibDebris, ibSilt) {
         }
 
       } else if (ct < KRAKEN_CFG.s3End) {
-        // === STAGE 3: UPWARD ROCKET SWIM (Vertical Mantle +Y, Tightly Trailing Arms -Y) ===
+        // === STAGE 3: UPWARD ROCKET SWIM (Vertical Mantle +Y, Fast Trailing Ripples -Y) ===
         KSM.stage = 3;
         const u = (ct - KRAKEN_CFG.s2End) / (KRAKEN_CFG.s3End - KRAKEN_CFG.s2End);
         tgtX = C.x; tgtZ = C.z;
         tgtYaw = shortestYaw(C.yaw);
+        tgtFreq = 6.8; tgtWaveAmp = 1.15; tgtCurl = 0.45;
         if (u < 0.18) {
           // Crouch & intake swell right before launch
           const cU = u / 0.18;
@@ -466,6 +504,7 @@ function updateKrakenAnim(dt, ibKraken, ibDebris, ibSilt) {
         const u = (ct - KRAKEN_CFG.s3End) / (KRAKEN_CFG.enrageDur - KRAKEN_CFG.s3End); // 0..1 over 3.7s
         tgtX = C.x; tgtZ = C.z;
         tgtYaw = shortestYaw(C.yaw);
+        tgtFreq = 3.2; tgtWaveAmp = 1.05; tgtCurl = 1.12;
         if (u < 0.16) {
           // Apex flip & gather dive pose
           const aU = u / 0.16;
@@ -562,7 +601,39 @@ function updateKrakenAnim(dt, ibKraken, ibDebris, ibSilt) {
     KSM.swim += (tgtSwim - KSM.swim) * dPose;
     KSM.spin += (tgtSpin - KSM.spin) * dPose;
     KSM.rocket += (tgtRocket - KSM.rocket) * dPose;
-    for (let k = 0; k < 8; k++) KSM.smash[k] += (tgtSmash[k] - KSM.smash[k]) * dPose;
+    KSM.freq += (tgtFreq - KSM.freq) * dPose;
+    KSM.waveAmp += (tgtWaveAmp - KSM.waveAmp) * dPose;
+    KSM.curlAmt += (tgtCurl - KSM.curlAmt) * dPose;
+    for (let k = 0; k < 8; k++) {
+      KSM.smash[k] += (tgtSmash[k] - KSM.smash[k]) * dPose;
+      KSM.armClock[k] += KSM.freq * ARM_SPEEDS[k] * dt;
+    }
+
+    // Physical follow-through springs (2 sub-steps for rock-solid stability across all FPS)
+    const subN = dt > 0.025 ? 2 : 1, hDt = min(dt / subN, 0.025);
+    const yawRate = (KSM.yaw - prevYaw) / max(dt, 1e-4);
+    const tgtYawLag = clamp(yawRate * 0.22, -1.65, 1.65);
+    for (let st = 0; st < subN; st++) {
+      // 3D world trail anchor chasing body pos
+      KSM.trailVX += ((KSM.x - KSM.trailX) * 28 - KSM.trailVX * 6.2) * hDt;
+      KSM.trailVY += ((KSM.y - KSM.trailY) * 28 - KSM.trailVY * 6.2) * hDt;
+      KSM.trailVZ += ((KSM.z - KSM.trailZ) * 28 - KSM.trailVZ * 6.2) * hDt;
+      KSM.trailX += KSM.trailVX * hDt; KSM.trailY += KSM.trailVY * hDt; KSM.trailZ += KSM.trailVZ * hDt;
+      // Rotational yaw whip-lag
+      KSM.yawLagVel += ((tgtYawLag - KSM.yawLag) * 42 - KSM.yawLagVel * 6.8) * hDt;
+      KSM.yawLag += KSM.yawLagVel * hDt;
+      // Base-to-tip delayed splay whip
+      KSM.splayTipVel += ((KSM.spin - KSM.splayTip) * 95 - KSM.splayTipVel * 9.0) * hDt;
+      KSM.splayTip += KSM.splayTipVel * hDt;
+      // Base-to-tip delayed smash whip-crack
+      for (let k = 0; k < 8; k++) {
+        KSM.smashTipVel[k] += ((KSM.smash[k] - KSM.smashTip[k]) * 135 - KSM.smashTipVel[k] * 10.5) * hDt;
+        KSM.smashTip[k] += KSM.smashTipVel[k] * hDt;
+      }
+    }
+    let lagX = KSM.trailX - KSM.x, lagY = KSM.trailY - KSM.y, lagZ = KSM.trailZ - KSM.z;
+    const lagLen = hypot(lagX, lagY, lagZ);
+    if (lagLen > 2.8) { const inv = 2.8 / lagLen; lagX *= inv; lagY *= inv; lagZ *= inv; }
 
     // Camera shake decay
     if (KSM.shakeAmp > 0.0005) {
@@ -573,20 +644,25 @@ function updateKrakenAnim(dt, ibKraken, ibDebris, ibSilt) {
       KSM.shakeAmp = 0;
     }
 
-    // Pack 9 Kraken GPU instances (1 Head + 8 Arms, 16 floats = 64 bytes each)
+    // Pack 9 Kraken GPU instances (1 Head + 8 Arms, 24 floats = 96 bytes each)
     if (KSM.sc > 0.002) {
       krakenDraw = 1;
       krakenBuf[0] = KSM.x; krakenBuf[1] = KSM.y; krakenBuf[2] = KSM.z; krakenBuf[3] = KSM.sc;
       writeKrakenQuat(krakenBuf, 4, KSM.pit, KSM.yaw, KSM.rol);
       krakenBuf[8] = -1; krakenBuf[9] = 0; krakenBuf[10] = KSM.mantle; krakenBuf[11] = KSM.glow;
       krakenBuf[12] = KSM.swim; krakenBuf[13] = KSM.spin; krakenBuf[14] = 0; krakenBuf[15] = KSM.rocket;
+      krakenBuf[16] = 0; krakenBuf[17] = 0; krakenBuf[18] = 0; krakenBuf[19] = 0;
+      krakenBuf[20] = 0; krakenBuf[21] = 0; krakenBuf[22] = 0; krakenBuf[23] = 0;
 
       for (let k = 0; k < 8; k++) {
-        const o = (k + 1) * 16;
+        const o = (k + 1) * 24;
         krakenBuf[o] = KSM.x; krakenBuf[o + 1] = KSM.y; krakenBuf[o + 2] = KSM.z; krakenBuf[o + 3] = KSM.sc;
         krakenBuf[o + 4] = krakenBuf[4]; krakenBuf[o + 5] = krakenBuf[5]; krakenBuf[o + 6] = krakenBuf[6]; krakenBuf[o + 7] = krakenBuf[7];
-        krakenBuf[o + 8] = k; krakenBuf[o + 9] = k * 0.92; krakenBuf[o + 10] = KSM.mantle; krakenBuf[o + 11] = KSM.glow;
+        krakenBuf[o + 8] = k; krakenBuf[o + 9] = KSM.armClock[k]; krakenBuf[o + 10] = KSM.mantle; krakenBuf[o + 11] = KSM.glow;
         krakenBuf[o + 12] = KSM.swim; krakenBuf[o + 13] = KSM.spin; krakenBuf[o + 14] = KSM.smash[k]; krakenBuf[o + 15] = KSM.rocket;
+        krakenBuf[o + 16] = lagX; krakenBuf[o + 17] = lagY; krakenBuf[o + 18] = lagZ;
+        krakenBuf[o + 19] = KSM.yawLag * (0.92 + (k % 3) * 0.08);
+        krakenBuf[o + 20] = KSM.smashTip[k]; krakenBuf[o + 21] = KSM.splayTip; krakenBuf[o + 22] = KSM.waveAmp; krakenBuf[o + 23] = KSM.curlAmt;
       }
       Q.writeBuffer(ibKraken, 0, krakenBuf);
     }
