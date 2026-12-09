@@ -771,6 +771,37 @@ fn quad(i: u32) -> vec2f { return vec2f(f32(i & 1u), f32(i >> 1u)) * 2. - 1.; }
   let c = (sunE(i.wp.y, z) * i.pr.y * .8 + amb(i.wp, vec3f(0., 1., 0.), 1., z) * .35) * mix(vec3f(1.), vec3f(.38, .94, 1.0), sat(i.pr.z));
   return vec4f(min(max(c * m * m * i.pr.x * exp(-SIG.g * i.pr.w), vec3f(0.)), vec3f(8.)), 0.);
 }
+@vertex fn vsSilt(@builtin(vertex_index) vi: u32, @location(0) a: vec4f, @location(1) b: vec4f, @location(2) c: vec4f) -> VO {
+  var o: VO; let q = quad(vi); let t = g.cam.w;
+  let age = t - c.x;
+  if (age < 0. || age > c.y || a.w <= 0.) { o.cp = vec4f(0., 0., 2., 1.); return o; }
+  let life = age / max(c.y, 1e-3);
+  let dragT = (1. - exp(-age * 1.85)) / 1.85;
+  var p = a.xyz + b.xyz * dragT + vec3f(0., age * .28, 0.);
+  let sz = mix(a.w, b.w, 1. - pow(1. - life, 2.2));
+  let ang = c.z * TAU + age * (.45 - .9 * step(.5, fract(c.z * 7.3)));
+  let cs = cos(ang); let sn = sin(ang);
+  let rq = vec2f(q.x * cs - q.y * sn, q.x * sn + q.y * cs);
+  let w = p + (g.right.xyz * rq.x + g.up.xyz * rq.y) * sz;
+  o.cp = g.vp * vec4f(w, 1.); o.uv = rq; o.wp = p;
+  let alpha = ss(0., .10, life) * pow(1. - life, 1.45);
+  o.pr = vec4f(alpha, c.z, c.w * (1. - ss(0., .65, life)), shadow1(p));
+  return o;
+}
+@fragment fn fsSilt(i: VO) -> @location(0) vec4f {
+  let r = length(i.uv);
+  let n1 = textureSample(tD, sR, i.uv * .36 + vec2f(i.pr.y * 5.1, g.cam.w * .03)).b;
+  let n2 = textureSample(tD, sR, i.uv * .72 - vec2f(g.cam.w * .04, i.pr.y * 3.3)).a;
+  let fb = n1 * .65 + n2 * .35;
+  let mask = ss(.98, .22, r + (fb - .5) * .50) * i.pr.x;
+  let z = zone(i.wp);
+  let sed = mix(vec3f(.30, .26, .19), vec3f(.82, .72, .52), fb);
+  var col = sed * (sunE(i.wp.y, z) * (.38 + .62 * i.pr.w) * 2.4 + amb(i.wp, normalize(vec3f(i.uv.x, .65, .3)), 1., z) * 2.5);
+  col += vec3f(.05, .62, .78) * i.pr.z * max(1.0 - r * .5, 0.) * .38;
+  let al = clamp(mask * .88, 0., .88);
+  let fc = fog(col, i.wp, z);
+  return vec4f(min(max(fc * al, vec3f(0.)), vec3f(16.)), al);
+}
 `;
 
 // ---------------------------------------------------------------- volumetric light shafts (half res)
@@ -1031,6 +1062,24 @@ fn sdSeg(p: vec2f, a: vec2f, b: vec2f) -> f32 { let pa = p - a; let ba = b - a; 
     let line = ss(.28, .04, abs(uv.x - curve)) * ss(1., .15, abs(uv.y));
     col = vec3f(.55, .97, 1.0);
     intensity = line * .95 * life;
+  } else if (md == 13) {
+    // cyan impact splash & eruption plume crown
+    let life = clamp(i.ph * .1, 0., 1.);
+    let v = uv.y * .5 + .5;
+    let spread = .28 + v * .72;
+    let u = uv.x / spread;
+    let rays = .5 + .5 * sin(u * 13. + i.ph * 3.1) * cos(u * 21. - t * 6. + v * 5.);
+    let crown = ss(1., .12, abs(u)) * ss(0., .12, v) * ss(1., .22 + (1. - life) * .25, v + (1. - rays) * .32);
+    let core = exp(-u * u * 3.2) * exp(-v * 2.4) * 1.6;
+    col = mix(vec3f(.08, .90, 1.0), vec3f(.62, .99, 1.0), sat(core * .6 + rays * .35));
+    intensity = (crown * (1.2 + rays * 2.0) + core) * life * 1.65;
+  } else if (md == 14) {
+    // bioluminescent spark / swirling vortex streak
+    let life = clamp(i.ph * .1, 0., 1.);
+    let d2 = uv.x * uv.x * 11. + uv.y * uv.y * 1.5;
+    let core = exp(-d2 * 2.4) * (1. - ss(.75, 1., max(abs(uv.x), abs(uv.y))));
+    col = mix(vec3f(.08, .92, 1.0), vec3f(.72, 1.0, 1.0), exp(-d2 * 5.));
+    intensity = core * 2.6 * life;
   } else {
     // soft cyan volumetric doorway / holo-emitter glow
     let r = length(uv);
@@ -1043,9 +1092,9 @@ fn sdSeg(p: vec2f, a: vec2f, b: vec2f) -> f32 { let pa = p - a; let ba = b - a; 
 `;
 
 
-// ---------------------------------------------------------------- colossal Kraken (GPU breathing mantle + 8-arm wave kinematics)
+// ---------------------------------------------------------------- colossal Kraken (GPU breathing mantle + 3-state 8-arm wave kinematics)
 const W_KRAKEN = S_B + /*wgsl*/`
-struct KI { @location(0) p: vec3f, @location(1) n: vec4f, @location(2) a: vec4f, @location(3) b: vec4f, @location(4) c: vec4f };
+struct KI { @location(0) p: vec3f, @location(1) n: vec4f, @location(2) a: vec4f, @location(3) b: vec4f, @location(4) c: vec4f, @location(5) d: vec4f };
 struct KO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) op: vec3f,
   @location(3) @interpolate(flat) pr: vec4f, @location(4) ao: f32 };
 fn kh31(p: vec3f) -> f32 { var q = fract(p * vec3f(.1031, .1030, .0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -1055,66 +1104,116 @@ fn kvn(p: vec3f) -> f32 {
              mix(mix(kh31(i + vec3f(0., 0., 1.)), kh31(i + vec3f(1., 0., 1.)), u.x), mix(kh31(i + vec3f(0., 1., 1.)), kh31(i + vec3f(1., 1., 1.)), u.x), u.y), u.z);
 }
 fn kfbm(p: vec3f) -> f32 { return .67 * kvn(p) + .33 * kvn(p * 2.03 + vec3f(17.1, 31.7, 5.3)); }
-fn rotY2(v: vec3f, a: f32) -> vec3f { let c = cos(a); let s = sin(a); return vec3f(v.x * c + v.z * s, v.y, -v.x * s + v.z * c); }
 fn kSeg(p: vec2f, a: vec2f, b: vec2f) -> f32 { let pa = p - a; let ba = b - a; let h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0., 1.); return length(pa - ba * h); }
 @vertex fn vsHead(i: KI) -> KO {
   var o: KO;
   if (i.a.w <= .001) { o.cp = vec4f(0., 0., 2., 1.); return o; }
   let t = g.cam.w;
   let mT = clamp((i.p.y * .62 - i.p.z * .78) / 6.2, 0., 1.);
-  let br = sin(t * 1.35 - mT * 1.55);
-  var lp = i.p;
-  let rSw = 1. + .085 * br * ss(.08, .48, mT);
-  lp.x *= rSw; lp.y = mix(lp.y, lp.y * rSw, .5);
-  lp -= vec3f(0., .62, -.78) * (.20 * br * ss(.18, .88, mT));
-  let nod = .042 * cos(t * 1.35);
-  lp = vec3f(lp.x, lp.y * cos(nod) - lp.z * sin(nod), lp.y * sin(nod) + lp.z * cos(nod));
-  let bob = vec3f(0., .38 * sin(t * 1.35 - .55), 0.);
-  let w = i.a.xyz + bob + rotY2(lp * i.a.w, i.b.x);
-  o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = rotY2(i.n.xyz, i.b.x); o.op = i.p;
-  o.pr = vec4f(i.c.x, i.b.w, 0., 0.); o.ao = i.n.w;
+  let mp = i.c.z + .16 * sin(t * 1.4 - mT * 1.9);
+  var lp = i.p; var ln = i.n.xyz;
+  let rSw = 1. + mp * .20 * ss(.08, .52, mT);
+  lp.x *= rSw; lp.y = mix(lp.y, lp.y * rSw, .45);
+  lp += vec3f(0., .62, -.78) * (-mp * .42 * ss(.15, .90, mT));
+  let rk = clamp(i.d.w, 0., 1.);
+  lp.z += rk * 3.75 * pow(mT, 1.15); lp.y += rk * .85 * pow(mT, 1.15);
+  let w = i.a.xyz + qrot(i.b, lp * i.a.w);
+  o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = normalize(qrot(i.b, ln)); o.op = i.p;
+  o.pr = vec4f(i.c.x, i.c.w, 0., 0.); o.ao = i.n.w;
   return o;
 }
-fn armSpine(s: f32, i: KI, t: f32) -> vec3f {
-  let ph = i.c.y; let sc = i.a.w;
+fn armLocalSpine(s: f32, i: KI, t: f32) -> vec3f {
+  let ph = i.c.y;
   let az = (i.c.x / 8.) * TAU + .3927;
-  let sa = sin(az); let ca = cos(az);
-  let r0 = .98;
-  let rad = s * 9.2 - pow(ss(.48, 1., s), 1.85) * (4.1 + .55 * sin(t * .92 + ph));
-  let drop = -s * 4.4 * (1. - .38 * s) + pow(ss(.50, 1., s), 2.0) * (2.6 + .65 * sin(t * 1.05 + ph));
-  let wvY = sin(t * 1.55 - s * 5.2 + ph) * .78 * pow(s, 1.35) + sin(t * 1.35 - s * 1.7) * .32 * s;
-  let wvL = cos(t * 1.15 - s * 4.5 + ph * 1.3) * 1.15 * pow(s, 1.35) + sin(ss(.55, 1., s) * 3.2) * .65 * sign(cos(ph + .3));
-  let lx = sa * (r0 + rad) + ca * wvL;
-  let lz = ca * (r0 + rad) - sa * wvL;
-  let ly = -.18 + drop + wvY + .38 * sin(t * 1.35 - .55);
-  let pCrown = i.a.xyz + rotY2(vec3f(lx, ly, lz) * sc, i.b.x);
-  let bAz = i.c.w; let bR = i.c.z;
-  let bSa = sin(bAz); let bCa = cos(bAz);
-  let bOut = s * 2.1 + pow(ss(.62, 1., s), 1.9) * 1.6 * sin(t * 2.1 + ph);
-  let bSw = sin(t * 2.75 - s * 5.6 + ph) * 1.12 * pow(s, 1.25);
-  let pBurst = vec3f(i.a.x + bSa * (bR + bOut) + bCa * bSw, i.a.y - .4 + s * 10.6 - pow(ss(.62, 1., s), 2.1) * 2.6, i.a.z + bCa * (bR + bOut) - bSa * bSw);
-  return mix(pCrown, pBurst, i.b.y);
+  let sa = sin(az); let ca = cos(az); let lat = abs(sa);
+  // 1. Base Idle Pose: undulating 8-arm hover with spiral curled tips
+  let r0 = .96;
+  let rad = s * (8.3 + 1.2 * lat) - pow(ss(.48, 1., s), 1.85) * (3.9 + .55 * sin(t * .95 + ph));
+  let drop = -s * (4.5 - 1.35 * lat) * (1. - .36 * s) + pow(ss(.50, 1., s), 2.0) * (2.75 + .65 * sin(t * 1.08 + ph));
+  let wvY = sin(t * 1.55 - s * 5.3 + ph) * .72 * pow(s, 1.35) + sin(t * 1.32 - s * 1.8) * .28 * s;
+  let wvL = cos(t * 1.18 - s * 4.6 + ph * 1.3) * 1.05 * pow(s, 1.35) + sin(ss(.54, 1., s) * 3.15) * .72 * select(-1., 1., sa >= 0.);
+  var p = vec3f(sa * (r0 + rad) + ca * wvL, -.18 + drop + wvY, ca * (r0 + rad) - sa * wvL);
+  // Intake gather
+  let gath = clamp(-i.d.x, 0., 1.);
+  if (gath > .001) {
+    p = vec3f(p.x * (1. - .38 * gath), p.y - .45 * gath * s, p.z * (1. - .38 * gath));
+  }
+  // 2. Jet-Swimming streamlined horizontal trail behind pitched mantle (local -Y / +Z maps to world +Z rear)
+  let wSwim = clamp(i.d.x, 0., 1.);
+  if (wSwim > .001) {
+    let swX = sa * (.85 - .42 * s) + sin(t * 5.4 - s * 6.4 + ph) * .52 * pow(s, 1.25);
+    let swY = -.28 - s * 6.7 + cos(t * 5.6 - s * 6.8 + ph) * .48 * pow(s, 1.25);
+    let swZ = ca * .78 * (1. - .68 * s) + s * 6.4;
+    p = mix(p, vec3f(swX, swY, swZ), wSwim);
+  }
+  // 3. Stage 2 Helicopter Spin & Stage 4 Slam Splay
+  let wSpin = clamp(i.d.y, 0., 1.);
+  if (wSpin > .001) {
+    let rSp = .98 + s * 9.4 - pow(ss(.72, 1., s), 2.) * 1.7;
+    let whip = -pow(s, 1.45) * 3.9 + sin(t * 7.5 - s * 5.8 + ph) * .45 * s;
+    let spY = -.26 + sin(t * 6.8 - s * 5.2 + ph) * .38 * s + pow(ss(.78, 1., s), 2.) * 1.1;
+    p = mix(p, vec3f(sa * rSp + ca * whip, spY, ca * rSp - sa * whip), wSpin);
+  }
+  let wSplay = clamp(-i.d.y, 0., 1.);
+  if (wSplay > .001) {
+    let rSl = .98 + s * 9.6 - pow(ss(.54, 1., s), 1.85) * 3.7;
+    let slX = select(-1., 1., sa >= 0.) * (.36 + lat * .74) * rSl;
+    let slZ = ca * rSl * .56 + sin(s * 4.2 + ph) * .45 * s;
+    let slY = -.22 - s * 2.45 * (1. - .52 * s) + pow(ss(.56, 1., s), 2.05) * 3.45;
+    p = mix(p, vec3f(slX, slY, slZ), wSplay);
+  }
+  // 4. Stage 1 Per-Arm Tentacle Smash (windup < 0, floor slam > 0)
+  let wUp = clamp(-i.d.z, 0., 1.);
+  if (wUp > .001) {
+    let upP = vec3f(sa * (.98 + s * 4.8), .2 + s * 6.4 - pow(ss(.62, 1., s), 2.) * 2.2, ca * (.98 + s * 2.6) - pow(s, 1.6) * 1.4);
+    p = mix(p, upP, wUp);
+  }
+  let wHit = clamp(i.d.z, 0., 1.);
+  if (wHit > .001) {
+    let reach = .98 + s * 8.4;
+    let hitY = -.25 - sin(min(s * 1.28, 1.) * 1.5708) * 6.35 + pow(ss(.75, 1., s), 2.) * 1.45;
+    let hitP = vec3f(sa * reach, hitY, .75 + abs(ca) * s * 6.2);
+    p = mix(p, hitP, wHit);
+  }
+  // 5. Stage 3 Upward Rocket Stream (> 0) & Stage 4 Aerial Dive Tuck (< 0)
+  let wRk = clamp(i.d.w, 0., 1.);
+  if (wRk > .001) {
+    let rRk = .92 * (1. - .46 * s);
+    let rkX = sa * rRk + sin(t * 7.4 - s * 7.2 + ph) * .42 * pow(s, 1.25);
+    let rkZ = ca * rRk + cos(t * 6.8 - s * 6.8 + ph) * .36 * pow(s, 1.25);
+    p = mix(p, vec3f(rkX, -.22 - s * 9.3, rkZ), wRk);
+  }
+  let wDv = clamp(-i.d.w, 0., 1.);
+  if (wDv > .001) {
+    let rDv = .88 * (1. - .52 * s);
+    let dvX = sa * rDv + sin(t * 8. - s * 6. + ph) * .25 * s;
+    let dvY = -.22 - s * 3.4 + pow(ss(.65, 1., s), 2.) * 1.1;
+    let dvZ = ca * rDv + s * 2.5;
+    p = mix(p, vec3f(dvX, dvY, dvZ), wDv);
+  }
+  return p;
+}
+fn armSpine(s: f32, i: KI, t: f32) -> vec3f {
+  return i.a.xyz + qrot(i.b, armLocalSpine(s, i, t) * i.a.w);
 }
 @vertex fn vsArm(i: KI) -> KO {
   var o: KO;
-  if (i.a.w <= .001 || i.b.z <= .002) { o.cp = vec4f(0., 0., 2., 1.); return o; }
-  let t = g.cam.w; let em = clamp(i.b.z, .01, 1.);
-  let s = clamp(i.p.z * em, 0., 1.);
+  if (i.a.w <= .001) { o.cp = vec4f(0., 0., 2., 1.); return o; }
+  let t = g.cam.w; let s = clamp(i.p.z, 0., 1.);
   let P = armSpine(s, i, t);
   let P0 = armSpine(max(s - .015, 0.), i, t);
   let P1 = armSpine(min(s + .015, 1.), i, t);
   let T = normalize(P1 - P0);
   let az = (i.c.x / 8.) * TAU + .3927;
-  let refC = rotY2(vec3f(sin(az) * .35, 1., cos(az) * .35), i.b.x);
-  let refB = vec3f(-sin(i.c.w) * .65, .25, -cos(i.c.w) * .65);
-  let S = normalize(cross(mix(refC, refB, i.b.y), T));
+  var refUp = qrot(i.b, vec3f(sin(az) * .35, 1., cos(az) * .35));
+  if (abs(dot(refUp, T)) > .92) { refUp = qrot(i.b, vec3f(sin(az), 0., cos(az))); }
+  let S = normalize(cross(refUp, T));
   let Up = normalize(cross(T, S));
-  let xSc = i.a.w * min(1., em * 1.35 + .2);
-  let w = P + (S * i.p.x + Up * i.p.y) * xSc;
+  let w = P + (S * i.p.x + Up * i.p.y) * i.a.w;
   o.cp = g.vp * vec4f(w, 1.); o.wp = w;
   o.n = normalize(S * i.n.x + Up * i.n.y + T * i.n.z);
   o.op = vec3f(i.p.x, i.p.y, s);
-  o.pr = vec4f(i.c.x, i.b.w, i.c.y, s); o.ao = i.n.w;
+  o.pr = vec4f(i.c.x, i.c.w, i.c.y, s); o.ao = i.n.w;
   return o;
 }
 @fragment fn fsKraken(i: KO, @builtin(front_facing) ff: bool) -> @location(0) vec4f {
@@ -1182,6 +1281,8 @@ fn armSpine(s: f32, i: KI, t: f32) -> vec3f {
   let H = normalize(V + L);
   c += E * (.25 + ca) * pow(sat(dot(N, H)), mix(14., 48., gloss)) * gloss * ndl * 1.5;
   c += amb(i.wp, reflect(-V, N), v1.g, z) * (.15 + gloss * .5) * pow(1. - sat(dot(N, V)), 2.8);
+  let aura = ss(1.75, 3.6, glowB) * pow(1. - sat(dot(N, V)), 2.15);
+  c += vec3f(.08, .92, 1.18) * aura * 2.5;
   return fin(fog(c, i.wp, z));
 }
 `;

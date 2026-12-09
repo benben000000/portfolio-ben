@@ -1016,7 +1016,8 @@ function initPortfolioUI(onInteractHook) {
     closeModal(false);
   };
   $('soc-no').onclick = () => closeModal(true);
-  $('krk-act').onclick = () => { closeModal(false); triggerKrakenSummon(); };
+  $('krk-act').onclick = () => { closeModal(false); triggerKrakenSummon('enrage'); };
+  $('krk-swim').onclick = () => { closeModal(false); triggerKrakenSummon('swim'); };
   $('krk-no').onclick = () => closeModal(true);
 
   // Contact / Hire Me Google Sheets submission
@@ -1130,6 +1131,11 @@ function initPortfolioUI(onInteractHook) {
       fStat.textContent = '';
       mCon.hidden = false;
     } else if (item.type === 'kraken') {
+      const awake = isKrakenAwake();
+      $('krk-q').textContent = awake ? 'AWAKEN KRAKEN FURY?' : 'SUMMON THE KRAKEN?';
+      $('krk-act').textContent = awake ? '[ENRAGE COMBO]' : '[ACTIVATE]';
+      $('krk-swim').hidden = !awake;
+      $('krk-swim').textContent = KSM.state === 'SWIMMING' ? '[HOVER IDLE]' : '[JET SWIM]';
       mKrk.hidden = false;
     }
     body.className = 'g u';

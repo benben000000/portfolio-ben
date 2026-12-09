@@ -37,5 +37,5 @@
       }
     } else if (/Digit[1-9]/.test(e.code)) stop();
   });
-  window._dev = { F, POSES, lookAt, pf: () => PF_DATA, tryInteract, close: () => window.closeModal && window.closeModal(false), summon: () => triggerKrakenSummon() };
+  window._dev = { F, POSES, lookAt, pf: () => PF_DATA, tryInteract, close: () => window.closeModal && window.closeModal(false), summon: (m) => triggerKrakenSummon(m), kraken: () => KSM, setKraken: (st, t, intro) => setKrakenState(st, t, intro) };
 }

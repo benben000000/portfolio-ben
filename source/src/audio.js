@@ -56,6 +56,19 @@ function mkSound(ac) {
       play(whale, t0 + 1.7, 92, 62, 2.8, 0.14, 0.35);
       play(whale, t0 + 3.4, 145, 195, 2.4, 0.12, 0.4);
       play(whale, t0 + 5.6, 118, 68, 3.6, 0.16, 0.55);
+    } else if (kind === 'smash') {
+      play(whale, t0, 98, 42, 0.65, 0.17, 0.02);
+      for (let i = 0; i < 4; i++) { const f = rr(280, 680); play(bub, t0 + i * 0.04, f, f * 1.65, 0.11, 0.06, 0.01); }
+    } else if (kind === 'spin') {
+      [293.66, 440, 587.33].forEach((f, i) => play(chime, t0 + i * 0.09, f, f * 1.12, 2.4, 0.04, 0.04));
+      for (let i = 0; i < 6; i++) { const f = rr(360, 960); play(bub, t0 + i * 0.16, f, f * 1.8, 0.14, 0.05, 0.01); }
+    } else if (kind === 'rocket') {
+      play(whale, t0, 74, 215, 2.1, 0.15, 0.18);
+      for (let i = 0; i < 7; i++) { const f = rr(420, 1250); play(bub, t0 + i * 0.12, f, f * 2.1, 0.12, 0.055, 0.01); }
+    } else if (kind === 'slam') {
+      play(whale, t0, 115, 34, 1.4, 0.22, 0.015);
+      [220, 329.63, 440, 659.25].forEach((f, i) => play(chime, t0 + i * 0.05, f, f * 0.99, 3.6, 0.05, 0.02));
+      for (let i = 0; i < 7; i++) { const f = rr(240, 880); play(bub, t0 + i * 0.05, f, f * 1.85, 0.14, 0.075, 0.01); }
     }
   };
   return () => {

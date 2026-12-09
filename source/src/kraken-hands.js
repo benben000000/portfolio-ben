@@ -400,13 +400,13 @@ function meshDiverArm() {
 }
 
 // ---------------------------------------------------------------- Placement + Runtime State & Buffers
-const DYN_BUB_MAX = 192, DYN_HOLO_MAX = 128;
-const krakenBuf = new Float32Array(9 * 12);
+const DYN_BUB_MAX = 320, DYN_HOLO_MAX = 256;
+const krakenBuf = new Float32Array(9 * 16);
 const handsBuf = new Float32Array(2 * 12);
 const dynBubBuf = new Float32Array(DYN_BUB_MAX * 8);
 const dynHoloBuf = new Float32Array(DYN_HOLO_MAX * 12);
 let krakenDraw = 0, handsDraw = 0, dynBubHead = 0, dynBubCount = 0, dynHoloCount = 0;
-let krakenState = 0, summonT = 0, krakenYaw = 0, krakenShakeX = 0, krakenShakeY = 0;
+let krakenYaw = 0, krakenShakeX = 0, krakenShakeY = 0;
 let strokePhase = 0, swimW = 0, prevFpsCamYaw = 0, prevFpsCamPit = 0, armSwayX = 0, armSwayY = 0, prevStrokePulse = false;
 
 function placeColosseum(ctx, H) {
@@ -474,19 +474,6 @@ function pushDynHolo(cx, cy, cz, hw, rx, ry, rz, hh, ux, uy, uz, modeFrac) {
   dynHoloBuf[o + 8] = ux; dynHoloBuf[o + 9] = uy; dynHoloBuf[o + 10] = uz; dynHoloBuf[o + 11] = modeFrac;
 }
 
-function triggerKrakenSummon() {
-  const C = PF_DATA?.colosseum; if (!C) return;
-  krakenState = 1; summonT = 0; krakenYaw = C.yaw;
-  // Pull camera cleanly to the Colosseum viewing edge facing the pedestal & summoning vortex
-  const camX = C.x + C.fx * 11.4 + C.rx * 0.8, camZ = C.z + C.fz * 11.4 + C.rz * 0.8, camY = C.y + 4.4;
-  camTween.on = true; camTween.t = 0; camTween.dur = 0.85;
-  camTween.sx = F[CX]; camTween.sy = F[CY]; camTween.sz = F[CZ]; camTween.syaw = F[YAW]; camTween.spit = F[PIT];
-  camTween.tx = camX; camTween.ty = camY; camTween.tz = camZ;
-  camTween.tyaw = atan2(C.x - camX, -(C.z - camZ));
-  camTween.tpit = atan2((C.y + 6.8) - camY, hypot(C.x - camX, C.z - camZ));
-  if (window._sfx) window._sfx('summon');
-}
-
 // Reusable dynamic particle rings for wrist vortexes & current streaks (zero per-frame heap allocation)
 const HAND_VFX_MAX = 36, handVfx = new Float32Array(HAND_VFX_MAX * 9);
 let handVfxHead = 0, handVfxCount = 0;
@@ -516,93 +503,12 @@ function writeEulerQ(buf, o, pit, yaw, rol) {
   buf[o + 3] = cp * cy * cr + sp * sy * sr;
 }
 
-function updateKrakenAndHands(dt, ibKraken, ibHands, ibDynBub, ibDynHolo) {
-  const C = PF_DATA?.colosseum;
+function updateKrakenAndHands(dt, ibKraken, ibHands, ibDynBub, ibDynHolo, ibDebris, ibSilt) {
   const t = F[TIME];
   dynHoloCount = 0;
 
-  // --- 1. Kraken Summoning State Machine & GPU Instance Packing
-  F[YAW] -= krakenShakeX; F[PIT] -= krakenShakeY;
-  krakenShakeX = krakenShakeY = 0;
-  krakenDraw = 0;
-
-  if (C && krakenState > 0) {
-    let headY = C.y + 7.5, headSc = 1.0, armSc = 1.0, burstMix = 0.0, emergeU = 1.0, glowBoost = 1.0;
-    if (krakenState === 1) {
-      summonT += dt;
-      // Stage 1 (0..2.2s): Pedestal runes flare & swirling vortex rings + rapid bubbles
-      if (summonT < 2.8) {
-        const u1 = clamp(summonT / 2.2, 0, 1);
-        for (let r = 0; r < 3; r++) {
-          const ph = fract(summonT * 0.65 + r / 3);
-          const rad = 0.72 + ph * 0.85, yy = C.y + 1.95 + ph * 1.9;
-          const a = t * (2.6 + r) + r * 2.1, ca = cos(a), sa = sin(a);
-          pushDynHolo(C.x, yy, C.z, rad, ca, 0, sa, rad, -sa, 0, ca, 10 + clamp((1 - ph) * u1 * 0.8, 0.05, 0.95));
-        }
-        if (rnd() < dt * 26) spawnDynBub(C.x + rr(-0.45, 0.45), C.y + 2.05, C.z + rr(-0.45, 0.45), rr(0.05, 0.14), rr(1.8, 3.2), rr(1.4, 2.6));
-      }
-      // Stage 2 (1.6..5.8s): Towering vertical cyan energy pillar + shockwaves + camera tremor
-      if (summonT >= 1.6 && summonT < 6.4) {
-        const bIn = sstep(1.6, 2.1, summonT), bOut = 1 - sstep(4.9, 6.4, summonT);
-        const beamPow = bIn * bOut;
-        const bw = 2.5 + 1.3 * beamPow;
-        for (let p = 0; p < 2; p++) {
-          const ba = C.yaw + p * PI * 0.5;
-          pushDynHolo(C.x, C.y + 15.0, C.z, bw, cos(ba), 0, -sin(ba), 15.5, 0, 1, 0, 9 + clamp(beamPow * 0.95, 0.05, 0.96));
-        }
-        // Central circle flare + rising shockwave rings
-        pushDynHolo(C.x, C.y + 0.30, C.z, 3.85, C.rx, 0, C.rz, 3.85, C.fx, 0.01, C.fz, 8 + clamp(beamPow * 0.95, 0.05, 0.95));
-        for (let s = 0; s < 2; s++) {
-          const sw = fract((summonT - 1.6) * 0.45 + s * 0.5), sr = 2.2 + sw * 10.5;
-          pushDynHolo(C.x, C.y + 0.45 + sw * 1.4, C.z, sr, 1, 0, 0, sr, 0, 0, 1, 10 + clamp((1 - sw) * beamPow * 0.9, 0.05, 0.95));
-        }
-        if (rnd() < dt * 42) {
-          const a = rnd() * TAU, rr0 = rr(0.5, 3.8);
-          spawnDynBub(C.x + cos(a) * rr0, C.y + 0.4, C.z + sin(a) * rr0, rr(0.08, 0.24), rr(2.8, 5.2), rr(2.2, 3.8));
-        }
-        const shk = beamPow * 0.011;
-        krakenShakeX = sin(t * 37) * shk; krakenShakeY = cos(t * 43) * shk * 0.7;
-      }
-      // Stage 3 (3.0..8.5s): 8 Giant tentacles erupt from floor breach rings, then pull into rising Kraken
-      if (summonT < 3.0) {
-        headSc = armSc = 0;
-      } else if (summonT < 5.6) {
-        const u = sstep(3.0, 5.4, summonT);
-        headY = C.y - 0.6; headSc = 0; armSc = 1.0; burstMix = 1.0; emergeU = mix(0.05, 1.0, u); glowBoost = 2.4;
-        for (let k = 0; k < 8; k++) {
-          const az = C.yaw + k / 8 * TAU + 0.39, br = 5.6 + (k % 2) * 1.4;
-          const bx = C.x + sin(az) * br, bz = C.z + cos(az) * br;
-          pushDynHolo(bx, C.y + 0.35, bz, 1.85, 1, 0, 0, 1.85, 0, 0, 1, 10 + clamp((1 - u * 0.3) * 0.9, 0.1, 0.95));
-          if (rnd() < dt * 16) spawnDynBub(bx + rr(-0.6, 0.6), C.y + 0.4, bz + rr(-0.6, 0.6), rr(0.08, 0.22), rr(2.4, 4.4), rr(1.8, 3.2));
-        }
-      } else {
-        const uRise = sstep(5.6, 10.2, summonT), uMerge = sstep(5.6, 8.6, summonT);
-        headY = mix(C.y - 0.6, C.y + 7.5, uRise);
-        headSc = mix(0.42, 1.0, sstep(5.4, 8.2, summonT));
-        armSc = 1.0; burstMix = 1.0 - uMerge; emergeU = 1.0; glowBoost = mix(2.4, 1.15, uRise);
-        if (summonT >= 10.5) krakenState = 2;
-      }
-    } else {
-      // Calm majestic hovering idle slowly facing visitor
-      const tgtYaw = atan2(F[CX] - C.x, F[CZ] - C.z);
-      const dy = ((tgtYaw - krakenYaw + PI * 3) % TAU) - PI;
-      krakenYaw += dy * (1 - exp(-dt * 0.55));
-    }
-    if (headSc > 0.001 || armSc > 0.001) {
-      krakenDraw = 1;
-      // Head instance [0]
-      krakenBuf.set([C.x, headY, C.z, headSc, krakenYaw, 0, 1, glowBoost, -1, 0, 0, 0], 0);
-      // 8 Arm instances [1..8]
-      for (let k = 0; k < 8; k++) {
-        const o = (k + 1) * 12, az = C.yaw + k / 8 * TAU + 0.39;
-        krakenBuf[o] = C.x; krakenBuf[o + 1] = headY; krakenBuf[o + 2] = C.z; krakenBuf[o + 3] = armSc;
-        krakenBuf[o + 4] = krakenYaw; krakenBuf[o + 5] = burstMix; krakenBuf[o + 6] = emergeU; krakenBuf[o + 7] = glowBoost;
-        krakenBuf[o + 8] = k; krakenBuf[o + 9] = k * 0.92; krakenBuf[o + 10] = 5.6 + (k % 2) * 1.4; krakenBuf[o + 11] = az;
-      }
-      Q.writeBuffer(ibKraken, 0, krakenBuf);
-    }
-  }
-  F[YAW] += krakenShakeX; F[PIT] += krakenShakeY;
+  // --- 1. Kraken Animation State Machine, Boss VFX & GPU Instance Packing
+  updateKrakenAnim(dt, ibKraken, ibDebris, ibSilt);
 
   // --- 2. First-Person Swimming Hands Viewmodel + Water VFX
   const spd = hypot(F[VX], F[VY], F[VZ]);
